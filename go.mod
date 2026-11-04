@@ -1,10 +1,11 @@
 module github.com/ge-editor/ge
 
-go 1.26.0
+go 1.26.4
 
 require (
 	github.com/gdamore/tcell/v3 v3.6.0
 	github.com/ge-editor/editorleaf v0.1.19
+	github.com/ge-editor/explorerleaf v0.0.0-00010101000000-000000000000
 	github.com/ge-editor/gecore v0.1.19
 	github.com/ge-editor/gelog v0.1.17
 	github.com/ge-editor/keychord v0.1.18
