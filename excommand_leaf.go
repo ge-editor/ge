@@ -15,8 +15,9 @@ import (
 // closed: select its type again to get it back with its state.
 type selectLeafCommand struct{}
 
-func (selectLeafCommand) Name() string      { return "select-leaf" }
-func (selectLeafCommand) Aliases() []string { return nil }
+func (selectLeafCommand) Name() string { return "select-leaf" }
+
+// func (selectLeafCommand) Aliases() []string { return nil }
 func (selectLeafCommand) Description() string {
 	return "Show the selected leaf type in the current pane."
 }

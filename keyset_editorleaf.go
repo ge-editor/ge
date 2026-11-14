@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/gdamore/tcell/v3"
 
@@ -16,8 +15,10 @@ import (
 	"github.com/ge-editor/gecore"
 	"github.com/ge-editor/gecore/manager"
 	"github.com/ge-editor/gecore/marks"
+	"github.com/ge-editor/gecore/pathscope"
 	"github.com/ge-editor/gecore/popupmenu"
 	"github.com/ge-editor/gecore/tree"
+	"github.com/ge-editor/gecore/workspace"
 	"github.com/ge-editor/gelog"
 	"github.com/ge-editor/keychord"
 	"github.com/ge-editor/theme"
@@ -64,60 +65,7 @@ func KeysetEditorleaf(km *keychord.RootNode, editor *editorleaf.Editorleaf) {
 	// import
 	// Session (gecore.Session) からは UI の状態を見てはいけない
 	km.Bind("Ctrl+S").Do(func() {
-		var currentText string
-		var debounceTimer *time.Timer
-
-		mb := editorleaf.MinibufferManager()
-		if mb.IsActive() {
-			// すでに minibuffer がアクティブなら何もしない
-			return
-		}
-
-		mbSession := editorleaf.NewSession("Search: ", func(km *keychord.RootNode, miniEditor *editorleaf.Editorleaf) {
-			// 最初にデフォルトキーをマッピングする
-			KeysetMinibufferCommon(km, miniEditor)
-
-			// このセッション専用のキーをマッピングする
-			km.Bind("Ctrl+S").Do(func() {
-				editor.MoveNextFoundWord()
-			})
-
-			km.Bind("Ctrl+R").Do(func() {
-				editor.MovePrevFoundWord()
-			})
-
-			/*
-				km.Bind("Enter").Do(func() {
-					bytes, _, _ := mb.GetBytes()
-					text := string(bytes)
-					ctx, _ := context.WithCancel(context.Background())
-					editor.SearchText(text, false, false, ctx)
-				})
-			*/
-
-		})
-
-		mb.Start(mbSession, func(result keychord.KeyDispatchTransition) {
-			bytes, _, _ := mb.GetBytes()
-			// gecore.Echo.AddText(string(bytes))
-			text := string(bytes)
-			if currentText == text {
-				return
-			}
-			currentText = text
-
-			// すでに走っているタイマーがあればキャンセル
-			if debounceTimer != nil {
-				debounceTimer.Stop()
-			}
-			// 160ミリ秒以内に新しい入力がなければ実行
-			debounceTimer = time.AfterFunc(160*time.Millisecond, func() {
-				// ctx, _ := context.WithCancel(context.Background())
-				editor.SearchText(text, false, false /* , ctx */)
-			})
-		})
-
-		mb.SetBytes([]byte(currentText))
+		startSearch(editor)
 	})
 
 	km.Bind("Ctrl+X", "k").Do(func() {
@@ -144,9 +92,11 @@ func KeysetEditorleaf(km *keychord.RootNode, editor *editorleaf.Editorleaf) {
 					km.BindKeyEvent(func(ev tcell.EventKey) (string, keychord.KeyDispatchTransition) {
 						switch ev.Str() {
 						case "y", "Y":
-							editor.SaveFile() // echo Wrote ...
-							killBuffer()
+							// Close first: a changed file on disk is asked
+							// about in the minibuffer, and the buffer is
+							// killed only after the answer.
 							mb.Close()
+							editor.SaveFileThen(killBuffer) // echo Wrote ...
 						case "n", "N":
 							killBuffer()
 							mb.Close()
@@ -179,15 +129,46 @@ func KeysetEditorleaf(km *keychord.RootNode, editor *editorleaf.Editorleaf) {
 			mb.Close()
 		}
 
+		// PathScope of this Mark mode only. It starts from the setting of the
+		// workspace, is changed by "|all", "|workspaces" and "|current" in the
+		// filter input, and is dropped when the mode closes.
+		var scope *pathscope.Session
+		if w := workspace.Current(); w != nil {
+			scope = w.NewSession(pathscope.FeatureMark)
+		} else {
+			scope = pathscope.NewSession(pathscope.All, nil)
+		}
+		// notice is the error of a scope command, shown once in the echo line.
+		notice := ""
+
+		// The text at each mark is read again at every update, so the list
+		// shows what is there now and not the label of the time the mark was set.
+		texts := editorleaf.NewMarkTextCache()
+
 		updateItems := func() []string {
 			bytes, _, _ := mb.GetBytes()
-			text := string(bytes)
-			mks = editor.FilterByCharacters(text)
-			items := []string{}
-			for _, m := range mks {
-				items = append(items, fmt.Sprintf("%s %s", filepath.Base(m.FilePath), m.Label))
-			}
+			filter, _, typingCommand := parseMarkInput(string(bytes))
+			texts.Begin()
+			rows := map[*mark.Mark]markRow{}
+			var inScope, total int
+			mks, inScope, total = editor.FilterMarksWith(filter, scope.Matcher(), func(mk *mark.Mark) string {
+				r := newMarkRow(mk, texts)
+				rows[mk] = r
+				return r.filterText()
+			})
+			items := formatMarkItems(mks, rows, popupTextWidth())
 			pm.SetItems(items)
+			// The state of the Mark mode is shown in the echo line. The echo
+			// text is cleared when it is drawn, so it is set again on every
+			// update. It is not set once the mode is closed (this also runs
+			// after the key that closed it).
+			if mb.IsActive() {
+				gecore.Echo.SetText(markScopeStatus(scope.Kind(), inScope, total, typingCommand))
+				if notice != "" {
+					gecore.Echo.AddText("⚠" + notice).WithStyle(theme.ColorEchoRed)
+					notice = ""
+				}
+			}
 			return items
 		}
 
@@ -227,8 +208,43 @@ func KeysetEditorleaf(km *keychord.RootNode, editor *editorleaf.Editorleaf) {
 			return mk
 		}
 
+		// applyScopeInput runs the input as a scope command when it starts with
+		// "|". It reports whether it did, so that Enter does not open a mark.
+		// The list and the echo line are rebuilt by updateItems, which runs
+		// after every key.
+		applyScopeInput := func() bool {
+			bytes, _, _ := mb.GetBytes()
+			_, name, isCommand := parseMarkInput(string(bytes))
+			if !isCommand {
+				return false
+			}
+			name = strings.TrimSpace(name)
+			if name == "" {
+				return true // "|" alone only shows the candidates in the echo line
+			}
+			kind, err := pathscope.ParseKind(name)
+			if err != nil {
+				notice = err.Error() // the input stays as typed
+				return true
+			}
+			scope.Set(kind)
+			mb.SetStringAtEnd("") // the text filter starts again from empty
+			return true
+		}
+
 		bindPmKeymap := func(km *keychord.RootNode, pm *manager.PopupmenuManagerStruct) {
 			// KeysetPopupmenuCommon(km, pm.Popupmenu())
+			km.Bind("Tab").Do(func() {
+				bytes, _, _ := mb.GetBytes()
+				if completed, ok := completeMarkScopeInput(string(bytes)); ok {
+					mb.SetStringAtEnd(completed)
+					return
+				}
+				if _, _, typingCommand := parseMarkInput(string(bytes)); typingCommand {
+					return // no tab character inside a scope command
+				}
+				mb.Editor().InsertTab()
+			})
 			km.Bind("Delete").Do(func() {
 				mk := getMarkByMarksIndex()
 				if mk == nil {
@@ -238,6 +254,9 @@ func KeysetEditorleaf(km *keychord.RootNode, editor *editorleaf.Editorleaf) {
 				updateItems()
 			})
 			km.Bind("Enter").Do(func() {
+				if applyScopeInput() {
+					return
+				}
 				mk := resolveMark(getMarkByMarksIndex())
 				if mk == nil {
 					return
@@ -248,6 +267,9 @@ func KeysetEditorleaf(km *keychord.RootNode, editor *editorleaf.Editorleaf) {
 				close()
 			})
 			km.Bind("Alt+Enter").Do(func() {
+				if applyScopeInput() {
+					return
+				}
 				mk := resolveMark(getMarkByMarksIndex())
 				if mk == nil {
 					return
@@ -275,12 +297,13 @@ func KeysetEditorleaf(km *keychord.RootNode, editor *editorleaf.Editorleaf) {
 			mb.Start(mbSession, func(result keychord.KeyDispatchTransition) {
 				updateItems()
 			})
+			// The minibuffer is active only now: show the state in the echo line.
+			updateItems()
 		}
 	})
 
 	// Buffer list
 	// C-x C-b : Switch buffer in the active leaf
-	// これは、ひとまず OK
 	km.Bind("Ctrl+X", "Ctrl+b").Do(func() {
 		// Minibuffer
 		mb := editorleaf.MinibufferManager()
@@ -525,6 +548,16 @@ func KeysetEditorleaf(km *keychord.RootNode, editor *editorleaf.Editorleaf) {
 							updateBuffers(path)
 							updateItems("")
 						} else {
+							if path == current {
+								// The selected file is what is typed already
+								// (e.g. "Makefile" while "Makefile.ja_JP" is
+								// also listed): open it. Filling it in again
+								// changes nothing, so Enter would never open.
+								gecore.Echo.AddText("open:" + path)
+								editor.OpenFile(path)
+								close()
+								return
+							}
 							buffers = []utils.FileEvent{}
 							items = []string{}
 							updateItems("")
@@ -581,9 +614,18 @@ func KeysetEditorleaf(km *keychord.RootNode, editor *editorleaf.Editorleaf) {
 				KeysetMinibufferCommon(km, miniEditor)
 				bindPmKeymap(km, pm)
 			})
+			// The list is rebuilt only when the text has changed. A key that
+			// leaves the text as it is (Esc to hide the popupmenu, Enter on
+			// the candidate that is typed already, cursor keys) must not
+			// bring the popupmenu back.
+			lastPath := ""
 			mb.Start(mbSession, func(result keychord.KeyDispatchTransition) {
 				bytes, _, _ := mb.GetBytes()
 				path := string(bytes)
+				if path == lastPath {
+					return
+				}
+				lastPath = path
 
 				// FIX: "." 入力中はカレントディレクトリーの項目を "." で絞り込む
 				// (.gitignore などの隠しファイルを探すケース)
@@ -619,9 +661,15 @@ func KeysetEditorleaf(km *keychord.RootNode, editor *editorleaf.Editorleaf) {
 						}
 					}
 				} else {
-					buffers = []utils.FileEvent{}
-					items = []string{}
-					updateItems("")
+					// buffers = []utils.FileEvent{}
+					// items = []string{}
+					// updateItems("")
+
+					// A file: keep listing its directory, narrowed by the name
+					// typed so far ("ge" also lists "ge.log"). Clearing the list
+					// here made the popupmenu empty at "ge".
+					updateBuffers(filepath.Dir(path))
+					updateItems(filepath.Base(path))
 				}
 			})
 			// 初期値を設定

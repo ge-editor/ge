@@ -38,6 +38,10 @@ The diagram illustrates the concepts; Explorer is currently in implementation te
   - Markdown (without inline elements)
 - Search prompt with interactive searching
 - Extended commands, including shell-command integration
+- Language Server Protocol (LSP) support for language modes that provide a server
+  - Diagnostics, hover documentation, and go to definition
+  - Completion, references, and symbol rename
+  - Buffer and workspace symbol lists, formatting, and code actions
 
 ### Workspace and Layout
 
@@ -58,15 +62,48 @@ The diagram illustrates the concepts; Explorer is currently in implementation te
 - Customizable themes
 - Portable design, including the build environment
 
+### Language Server Protocol
+
+LSP features are available when the active language mode provides a language
+server and its executable is installed. Go mode uses `gopls`; install it and
+make sure it is on `PATH` to use these features for Go files. Servers are
+managed per workspace and project root, and are shut down when the workspace
+closes or ge exits.
+
+Use `ESC-x` to run the language commands:
+
+| Command | Function |
+|---|---|
+| `lsp-hover` | Show documentation for the symbol at the cursor. |
+| `lsp-goto-definition` | Jump to the symbol's definition. |
+| `lsp-completion` | Request and apply a completion at the cursor. |
+| `lsp-find-references` | List locations that use the symbol. |
+| `lsp-rename-symbol NEWNAME` | Rename the symbol across files after reviewing and confirming the proposed edits. |
+| `workspace-edit-undo` | Undo the most recent multi-file rename or code action. |
+| `lsp-document-symbols` | List symbols in the current buffer and jump to one. |
+| `lsp-workspace-symbol QUERY` | Find workspace symbols matching a query. |
+| `lsp-format` | Format the current buffer with the language server. |
+| `lsp-code-action-quickfix` | List and apply code actions for the cursor or selected region. |
+
+Language servers may not implement every operation. Multi-file edits are
+validated and shown for confirmation before application; applied edits remain
+unsaved and can be undone through the normal buffer undo history.
+
 ## Project Status
 
 ### Recent Work
 
+- Add Language Server Protocol support (hover, go to definition, completion, references, rename, symbols, formatting, code actions, diagnostics), starting with `gopls` for Go.
+- Rework search into a multi-line form with Replace, Match Case, Whole word, and Regex options. Results follow edits, stay after the search ends, and replace-all is a single undo step.
+- Add multiple cursors (`ESC-x multiple-cursors`).
+- Add a PathScope (`all`, `workspaces`, `current`) to limit the Mark list and the recent-file list, with `workspace-set-scope` to save it per workspace.
+- Add `recent-open` to reopen recently opened files.
+- Detect files changed on disk by other programs, with `reload-file` and a confirmation before overwriting.
+- Show the cursor row, marks, and trailing whitespace with background colors instead of an underline. Show the state and keys of a mode in the echo line.
+- Add indent and outdent of a region (`C-x >`, `C-x <`) and word deletion (`Shift-Backspace`, `Shift-Delete`).
+- Add `C-x C-o` to switch views by label, and list buffers most recently used first.
+- Add `go-install-tools` for Go buffers and an interactive shell that keeps your shell's startup files.
 - Explorer leaf is in the implementation testing phase.
-- Save and restore per-file cursor positions when buffers are closed and reopened.
-- Save and restore workspaces, including RootTree layouts and each view's file and cursor position.
-- Preserve workspace context for marks and adjust mark positions as files are edited.
-- Add commands to save and rename workspaces and RootTrees.
 
 ### Planned Features
 
@@ -104,6 +141,8 @@ To enable Tree-sitter syntax highlighting (C runtime):
 ```bash
 go install -tags=cts github.com/ge-editor/ge@latest
 ```
+
+With the `marklabel` build tag, the Mark list always shows the label stored when the mark was set. It does not read buffers or files. Without it, the list shows the text that is at the mark now. With `make`: `make TAG="cts cgo debug marklabel"`.
 
 ## Usage
 
@@ -155,7 +194,8 @@ ge --default-work                # Restore the default workspace
 Use `ESC-x` to run these commands:
 
 - `workspace-save [FILE]` saves the current workspace, to `FILE` if given (an existing file is only overwritten after a y/n confirmation). Without `FILE`, it saves to the workspace's current file; if none was chosen yet, ge asks for one.
-- `workspace-rename [TARGET] [NEWNAME]` renames a workspace (`TARGET` is `workspace-name`) or a RootTree (`workspace-name.roottreename`). Without `NEWNAME`, ge asks for it, starting from the old name. Without `TARGET`, it renames the current workspace. When several workspaces have the name, the current one is used.
+- `workspace-set-scope [FEATURE] [all|workspaces|current|inherit]` shows or sets the PathScope of the current workspace (see "Mark list scope"). `workspace-set-scope current` sets the default of the workspace, `workspace-set-scope mark all` sets one feature, and `inherit` removes an entry. The setting is saved in the workspace file.
+- `workspace-or-roottree-rename [TARGET] [NEWNAME]` renames a workspace (`TARGET` is `workspace-name`) or a RootTree (`workspace-name.roottreename`). Without `NEWNAME`, ge asks for it, starting from the old name. Without `TARGET`, it renames the current workspace. When several workspaces have the name, the current one is used.
 - Files given on the command line are not part of the restored layout: the first one is opened in the active view.
 
 ### Cursor positions
@@ -185,13 +225,30 @@ Marks are maintained as the buffer is edited:
 
 Use `M-u` (`Alt+u`) to open the Mark list. Filter marks and press Enter to jump to a mark in the current editing context, or `Alt+Enter` to restore the mark's workspace and RootTree when possible and open its file at the marked position.
 
-## Extended Commands
+### Mark list scope (PathScope)
+
+The Mark list can be limited to a scope. A mark is in a scope when the workspace it was made in, or the directory of its file, belongs to the scope:
+
+| Scope | Marks shown |
+|---|---|
+| `all` | every mark (the default) |
+| `workspaces` | marks of the open workspaces, except the default one |
+| `current` | marks of the current workspace |
+
+The echo line shows the state while the list is open, for example `scope: current  12/48` (12 marks are in the scope, 48 marks exist). Change the scope for this list only by typing it in the filter input and pressing Enter: `|all`, `|workspaces` or `|current` (`|a`, `|w` and `|c` also work, and Tab completes). The filter text is cleared by the command. To filter by text that starts with `|`, write `\|` first. The change ends when the list closes. To keep a scope, set it with the `workspace-set-scope` command.
+
 
 Use `ESC-x` to run an extended command. Type a command name and press Enter; commands with completions show matching choices as you type.
 
 | Command | Function |
 |---|---|
-| `language NAME` (aliases: `lang`, `set-language`) | Set the active buffer's language mode. Press Enter after `language` to browse available modes, or type a mode name. |
+| `language NAME` | Set the active buffer's language mode. Press Enter after `language` to browse available modes, or type a mode name. |
+| `reload-file` | Reload the file from disk, replacing the buffer. |
+| `shell` | Open an interactive shell in the directory of the current file. |
+| `recent-open` | Choose a recently opened file from a list. In the filter, `\|all`, `\|workspaces`, `\|current` change the scope. |
+| `multiple-cursors` | Define multiple cursors (see "Multiple cursors"). |
+| `select-leaf` | Show the selected leaf type (for example the Explorer) in the current pane. |
+| `go-install-tools` | In Go buffers: install or update gopls, dlv, staticcheck, gotests, impl, and goplay in the terminal. |
 | `! COMMAND` | Run a shell command and insert its standard output at the cursor. |
 | `\| COMMAND` | Send the region between the mark and cursor to a shell command and replace the region with its standard output. |
 
@@ -219,13 +276,15 @@ For example, select a region by setting the mark with `C-space` and moving the c
 |---|---|
 | `C-x w` | View operations mode |
 | `C-x 0` | Kill active view |
-| `C-x 1` | Kill all views but the active one |
+| `C-x 1` | Kill all other editor views (views of other types, such as the Explorer, stay) |
 | `C-x 2` | Split active view vertically |
 | `C-x 5` | Split active view horizontally |
+| `C-x 8` | Switch the split direction of the active view |
 | `C-x 9` | Toggle maximize active view |
 | `C-x o` | Cycle through views |
-| `C-x C-b` | Switch buffer in the active view (prompt) |
-| `C-x k` | Kill buffer in the active view |
+| `C-x C-o` | Switch view: press the label shown on a view to select it (`h`, `v`, `k` also work); `C-g` quits |
+| `C-x C-b` | Switch buffer in the active view (prompt). The buffers are listed most recently used first |
+| `C-x k` | Kill buffer in the active view. The view shows the most recently used buffer |
 
 ### Workspace / RootTree switch menu
 
@@ -257,13 +316,16 @@ For example, select a region by setting the mark with `C-space` and moving the c
 | `C-b`, `Left` | Expand/shrink active view to the left |
 | `C-n`, `Down` | Expand/shrink active view to the bottom |
 | `C-p`, `Up` | Expand/shrink active view to the top |
-| `1`, `2`, `3`, `4`, ... | Select view |
+| `1`, `2`, ..., `a`, `c`, ... | Select the view with that label |
+| `C-g` | Quit the mode |
 
 ### Cursor movement and text editing
 
 | Key | Function |
 |---|---|
 | `C-f`, `Right` | Move cursor one character forward |
+| `C-n`, `Down` | Move cursor to the next line |
+| `C-p`, `Up` | Move cursor to the previous line |
 | `Shift-Left` | Move cursor one word backward |
 | `C-b`, `Left` | Move cursor one character backward |
 | `Shift-Right` | Move cursor one word forward |
@@ -275,11 +337,14 @@ For example, select a region by setting the mark with `C-space` and moving the c
 | `M-v`, `PageUp` | Move view backward by half a screen |
 | `ESC >` | Move cursor to the end of the file |
 | `ESC <` | Move cursor to the beginning of the file |
-| `C-l` | Center view on the line containing the cursor |
+| `C-l` | Redraw the screen and center view on the line containing the cursor |
 | `C-m`, `Enter` | Insert a newline and auto-indent |
 | `C-j` | Insert a newline |
 | `C-h`, `Backspace` | Delete one character backward |
 | `C-d`, `Delete` | Delete one character in place |
+| `Shift-Backspace`, `M-Backspace` | Delete one word backward |
+| `Shift-Delete`, `M-Delete` | Delete one word forward |
+| `Tab` | Insert a tab |
 | `C-k` | Kill line |
 | `C-u` | Kill line backward |
 
@@ -287,34 +352,74 @@ For example, select a region by setting the mark with `C-space` and moving the c
 
 | Key | Function |
 |---|---|
-| `C-s` | Open search prompt (interactive search as you type) |
-| `C-s` (while search prompt is active) | Move to next match |
-| `C-r` (while search prompt is active) | Move to previous match |
-| `C-y` | Yank (paste) from the kill buffer |
+| `C-s` | Open the search form. If results of earlier searches remain, ge first asks whether to clear them `[y/n]`; otherwise the new results overlap the old ones |
+
+The form has the fields `Search` and `Replace` (the latter only while Replace is on). Both may have several rows. The results are updated as you type and stay after the form closes. `Enter` types a newline in a field.
+
+| Key (in the form) | Function |
+|---|---|
+| `Tab` | Move to the other field |
+| `M-r` | Toggle Replace |
+| `M-c` | Toggle Match Case |
+| `M-w` | Toggle Whole word |
+| `M-x` | Toggle Use Regex |
+| `C-s` | Move to next match |
+| `C-r` | Move to previous match |
+| `M-Enter` | Without Replace: finish the search. With Replace: replace this match and go to the next |
+| `M-a` | With Replace: replace all matches (one undo step), then finish |
+| `C-g` | Cancel |
 
 ### Mark and region operations
 
 | Key | Function |
 |---|---|
-| `C-@`, `C-Space` | Set mark |
+| `C-@`, `C-Space` | Set a mark at the cursor, or unset it if one is already there |
 | `C-x C-x` | Swap cursor and mark locations |
-| `M-u` (`Alt+u`) | Open the Mark list; Enter jumps in the current context, while `Alt+Enter` restores the workspace and RootTree when possible |
+| `M-u` (`Alt+u`) | Open the Mark list; Enter jumps in the current context, while `Alt+Enter` restores the workspace and RootTree when possible. `Delete` removes the selected mark; `\|all`, `\|workspaces`, `\|current` change the scope |
 | `C-w` | Kill region between cursor and mark |
 | `ESC-w`, `M-w` | Copy region between cursor and mark |
 | `C-y` | Yank (paste) previously killed or copied text |
 | `C-x i` | Yank (paste) from clipboard text |
+| `C-x >` | Indent region (lines between the cursor and the mark)  |
+| `C-x <` | Outdent region (lines between the cursor and the mark) |
 
 ### Advanced
 
 | Key | Function |
 |---|---|
-| `M-p` | Command palette |
-| `F2` | Refactoring |
-| `F4` | Case operations |
+| `M-p` | Command palette (a line number moves the cursor to that line) |
 | `C-x =` | Show information about the character under the cursor |
 | `C-x I` | Insert date |
 | `C-z` | Suspend |
 | `ESC-x` | Execute extended command |
+| `M-p`, `M-n` (in the `ESC-x` prompt) | Older / newer entry of the command history |
+| `Delete` (in the `ESC-x` prompt) | While the history is listed, remove the selected entry |
+
+Language server operations are also available as `ESC-x` commands; see
+[Language Server Protocol](#language-server-protocol).
+
+### Multiple cursors
+
+Start with `ESC-x multiple-cursors`. While defining, the other keys move the real cursor as usual.
+
+| Key | Function |
+|---|---|
+| `Space` | Set or unset a cursor at the real cursor (defining) |
+| `Enter` | Finish defining: only the multiple cursors are shown, and typing, `Enter`, `Backspace`, `Delete`, `C-d`, `C-k`, `C-y`, and `Tab` act at every cursor. The cursor movement keys (`C-f`, `C-b`, `C-n`, `C-p`, `C-a`, `C-e`, arrows, `Home`, `End`) move all cursors |
+| `C-g` | Leave the mode and discard the cursors |
+
+### Explorer leaf
+
+| Key | Function |
+|---|---|
+| `C-n`, `Down` / `C-p`, `Up` | Move selection down / up |
+| `C-v`, `PageDown` / `M-v`, `PageUp` | Move one page down / up |
+| `Home`, `ESC <` / `End`, `ESC >` | Select first / last entry |
+| `Enter` | Activate the selected entry |
+| `Backspace`, `C-h` | Delete one character of the filter |
+| `C-u` | Clear the filter |
+| `C-l` | Reload |
+| `Tab` | Switch to the next mode |
 
 ### Keyboard macros
 
@@ -329,11 +434,12 @@ For example, select a region by setting the mark with `C-space` and moving the c
 The editor is designed with a modular package structure.
 
 - `editorleaf` — editor UI and view handling
+- `explorerleaf` — Explorer pane: file list and mode switching
 - `ge` — entry point and key definitions
 - `gelog` — logging
 - `gecore` — core editor logic and text processing
 - `keychord` — keyboard input and key sequences
-- `language` — language- and file-type-specific support
+- `language` — language and file-type-specific support
 - `locale` — localization support
 - `theme` — theme management
 - `utils` — shared helper utilities

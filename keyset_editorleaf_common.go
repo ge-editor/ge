@@ -116,6 +116,7 @@ func KeysetEditorleafCommon(editorKey *keychord.RootNode, editor *editorleaf.Edi
 
 	// Common key?
 	editorKey.Bind("Ctrl+@").Do(editor.SetMarkAtCursor) // Ctrl+Space
+	// editorKey.Bind("Alt+Space").Do(editor.SetMarkAtCursor) // Open Window Manager Menu
 
 	editorKey.Bind("Ctrl+X", "i").Do(editor.YankFromClipboard)
 	editorKey.Bind("Ctrl+X", "=").Do(editor.CharInfo)
@@ -155,4 +156,16 @@ func KeysetEditorleafCommon(editorKey *keychord.RootNode, editor *editorleaf.Edi
 
 	editorKey.Bind("Delete").Do(editor.DeleteRune)
 	editorKey.Bind("Ctrl+d").Do(editor.DeleteRune)
+
+	// Delete what Shift+Left / Shift+Right would move the cursor over
+	editorKey.Bind("Shift+Backspace").Do(editor.DeleteWordBackward)
+	// Many terminals send Shift+Backspace as plain Backspace; Alt+Backspace
+	// (ESC DEL) always arrives.
+	editorKey.Bind("Alt+Backspace").Do(editor.DeleteWordBackward)
+	editorKey.Bind("Shift+Delete").Do(editor.DeleteWordForward)
+	editorKey.Bind("Alt+Delete").Do(editor.DeleteWordForward)
+
+	// Indent / outdent the lines between the cursor and the mark
+	editorKey.Bind("Ctrl+X", ">").Do(editor.IndentRegion)
+	editorKey.Bind("Ctrl+X", "<").Do(editor.OutdentRegion)
 }

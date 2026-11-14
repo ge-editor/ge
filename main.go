@@ -35,7 +35,7 @@ var (
 )
 
 func ver() string {
-	v := "ge v0.1.19-dev"
+	v := "ge v0.1.20-dev"
 	w := ""
 	if buildTime != "" {
 		w = fmt.Sprintf(" - build %s", buildTime)
@@ -95,6 +95,11 @@ func main() {
 	// overlay registered above (loading lays out the screen) and the Echo.
 	restoreWorkspaces(initialWorkspace)
 	startWorkspaceAutoSave(workspace.DefaultAutoSaveInterval)
+	startExternalChangeWatcher(externalChangeInterval)
+
+	// The buffers of the command line were created before any workspace
+	// existed: start their language servers now.
+	lspAttachExistingBuffers()
 
 	mainLoop()
 }
@@ -187,7 +192,11 @@ func mainLoop() {
 func beforeQuit() {
 	// Save every workspace one last time (after the quit guards were
 	// resolved, so the layout is the final one).
+	stopExternalChangeWatcher()
 	stopWorkspaceAutoSave()
+
+	// Stop the language servers (shutdown / exit), bounded in time.
+	lspShutdownAll()
 
 	// The files of the workspaces are final now (chosen in the quit guard and
 	// written above): bring the marks up to date, then let them be written.
@@ -266,6 +275,10 @@ func event(tev tcell.Event) {
 		// gecore.Echo.AddText("Interrupt")
 
 		// treesitter debug
+		if marker, ok := ev.Data().(string); ok && marker == externalChangeMarker {
+			handleExternalChange()
+			return
+		}
 		if marker, ok := ev.Data().(string); ok && marker == "ge-syntax-update" {
 			// gelog.Debug("ge-syntax-update")
 			gecore.Echo.AddText("ge-syntax-update")

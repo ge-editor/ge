@@ -9,6 +9,7 @@ import (
 	"github.com/ge-editor/editorleaf"
 	"github.com/ge-editor/gecore"
 	"github.com/ge-editor/gecore/excommand"
+	"github.com/ge-editor/gecore/pathscope"
 	"github.com/ge-editor/gecore/tree"
 	"github.com/ge-editor/gecore/workspace"
 	"github.com/ge-editor/keychord"
@@ -28,8 +29,8 @@ func (c *completingCommand) CompleteArgs(input string) []string { return c.Compl
 
 func init() {
 	excommand.RegisterGlobal(&Command{
-		CommandName:        "workspace-save",
-		CommandAliases:     []string{"save-workspace"},
+		CommandName: "workspace-save",
+		// CommandAliases:     []string{"save-workspace"},
 		CommandDescription: "Save the workspace: workspace-save [FILE]",
 		Run: func(ctx context.Context, args []string) (bool, error) {
 			w := workspace.Current()
@@ -59,13 +60,24 @@ func init() {
 
 	excommand.RegisterGlobal(&completingCommand{
 		Command: Command{
-			CommandName:    "workspace-rename",
-			CommandAliases: []string{"rename-workspace", "roottree-rename"},
-			CommandDescription: "Rename a workspace or RootTree: workspace-rename " +
+			CommandName: "workspace-or-roottree-rename",
+			// CommandAliases: []string{"rename-workspace", "roottree-rename"},
+			CommandDescription: "Rename a workspace or RootTree: workspace-or-roottree-rename " +
 				"WORKSPACE|WORKSPACE.ROOTTREE [NEWNAME]",
 			Run: runWorkspaceRename,
 		},
 		Complete: completeRenameTargets,
+	})
+
+	excommand.RegisterGlobal(&completingCommand{
+		Command: Command{
+			CommandName: "workspace-set-scope",
+			// CommandAliases: []string{"set-workspace-scope"},
+			CommandDescription: "Show or set the PathScope of the workspace: " +
+				"workspace-set-scope [FEATURE] [all|workspaces|current|inherit]",
+			Run: runWorkspaceScope,
+		},
+		Complete: completeWorkspaceScope,
 	})
 }
 
@@ -93,7 +105,7 @@ func saveWorkspaceNow(w *workspace.Workspace) {
 }
 
 // ----------------------------------------------------------------------
-// workspace-rename
+// workspace-or-roottree-rename
 // ----------------------------------------------------------------------
 
 // renameTarget is a workspace ("ge") or a RootTree ("ge.main").
@@ -240,4 +252,135 @@ func renameTargetTo(t renameTarget, newName string) {
 		return
 	}
 	gecore.Echo.AddText(fmt.Sprintf("Renamed %s to %s", t.name, newQualified))
+}
+
+// ----------------------------------------------------------------------
+// workspace-set-scope
+// ----------------------------------------------------------------------
+
+// scopeInherit removes an entry: the feature follows the default again (or
+// the default is removed).
+const scopeInherit = "inherit"
+
+// scopeValues lists what can be given as a value, for completion.
+func scopeValues() []string {
+	var values []string
+	for _, k := range pathscope.Kinds() {
+		values = append(values, string(k))
+	}
+	return append(values, scopeInherit)
+}
+
+// parseScopeValue reads a value: a scope name (or a unique prefix of one), or
+// "inherit", which is the empty kind.
+func parseScopeValue(s string) (pathscope.Kind, error) {
+	if strings.EqualFold(strings.TrimSpace(s), scopeInherit) {
+		return "", nil
+	}
+	return pathscope.ParseKind(s)
+}
+
+// describeWorkspaceScope shows the setting of w:
+//
+//	Scope  default: current  mark: current
+//
+// The default is "-" when it is not set; the features show the kind that
+// applies to them.
+func describeWorkspaceScope(w *workspace.Workspace) string {
+	s := w.ScopeSettings()
+	def := "-"
+	if s.Default != "" {
+		def = string(s.Default)
+	}
+	parts := []string{"default: " + def}
+	for _, f := range pathscope.Features() {
+		parts = append(parts, fmt.Sprintf("%s: %s", f, s.For(f)))
+	}
+	return "Scope  " + strings.Join(parts, "  ")
+}
+
+// runWorkspaceScope implements
+//
+//	workspace-set-scope                  show the setting
+//	workspace-set-scope mark             show the scope of the feature
+//	workspace-set-scope current          set the default of the workspace
+//	workspace-set-scope mark all         set the scope of a feature
+//	workspace-set-scope mark inherit     remove the entry of a feature
+//
+// The change is saved with the workspace by the auto-save.
+func runWorkspaceScope(ctx context.Context, args []string) (bool, error) {
+	w := workspace.Current()
+	if w == nil {
+		return true, nil
+	}
+	fields := strings.Fields(commandArgText(args, "workspace-scope", "set-workspace-scope"))
+	switch len(fields) {
+	case 0:
+		gecore.Echo.AddText(describeWorkspaceScope(w))
+	case 1:
+		if f := pathscope.Feature(fields[0]); f.Known() {
+			gecore.Echo.AddText(fmt.Sprintf("Scope[%s]: %s", f, w.Scope(f)))
+			return true, nil
+		}
+		setWorkspaceScope(w, "", fields[0])
+	case 2:
+		setWorkspaceScope(w, pathscope.Feature(fields[0]), fields[1])
+	default:
+		echoWorkspaceError("usage: workspace-set-scope [FEATURE] [all|workspaces|current|inherit]")
+	}
+	return true, nil
+}
+
+// setWorkspaceScope sets the scope of feature f (empty: the default) to the
+// value text and reports it in the echo area.
+func setWorkspaceScope(w *workspace.Workspace, f pathscope.Feature, value string) {
+	k, err := parseScopeValue(value)
+	if err != nil {
+		echoWorkspaceError(err.Error())
+		return
+	}
+	if err := w.SetScope(f, k); err != nil {
+		echoWorkspaceError(err.Error())
+		return
+	}
+	name := string(f)
+	if name == "" {
+		name = "default"
+	}
+	shown := string(k)
+	if k == "" {
+		shown = scopeInherit
+	}
+	gecore.Echo.AddText(fmt.Sprintf("Scope[%s]: %s", name, shown))
+}
+
+// completeWorkspaceScope completes the argument. The first word is a feature
+// or a value for the default; after a feature comes its value. The candidates
+// are whole arguments ("mark all").
+func completeWorkspaceScope(input string) []string {
+	first, rest, hasSpace := strings.Cut(strings.TrimLeft(input, " \t"), " ")
+	var items []string
+	if !hasSpace {
+		var all []string
+		for _, f := range pathscope.Features() {
+			all = append(all, string(f))
+		}
+		all = append(all, scopeValues()...)
+		for _, item := range all {
+			if first == "" || utils.ContainsAllCharacters(item, first) {
+				items = append(items, item)
+			}
+		}
+		return items
+	}
+	if !pathscope.Feature(first).Known() {
+		return nil
+	}
+	rest = strings.TrimSpace(rest)
+	for _, v := range scopeValues() {
+		if rest == "" || utils.ContainsAllCharacters(v, rest) {
+			items = append(items, first+" "+v)
+		}
+	}
+	return items
 }

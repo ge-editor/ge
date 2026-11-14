@@ -20,6 +20,9 @@ else
 endif
 
 # Tag (スペース区切りで複数指定可能)
+# marklabel: Mark list shows the label stored when the mark was set.
+#            Without it, the text that is at the mark now is shown.
+#            $ make TAG="cts cgo debug marklabel"
 TAG ?= cts cgo debug
 
 # Locale (ja_JP, en_US ...)
@@ -85,6 +88,6 @@ help:
 	@echo build:
 	@echo '  OS=[linux|windows]'
 	@echo '  BIT=[64|32]'
-	@echo '  TAG="cts cgo debug"'
+	@echo '  TAG="cts cgo debug"   (add marklabel: Mark list shows the stored label)'
 	@echo clean
 	@echo help

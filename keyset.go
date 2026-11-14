@@ -131,7 +131,7 @@ func init() {
 	})
 	// Kill all views but active
 	rootKey.Bind("Ctrl+X", "1").Do(func() {
-		tree.GetActiveTree().DeleteOtherWindows()
+		tree.GetActiveTree().DeleteOtherWindows([]string{"editorleaf"}, nil)
 	})
 	// Split active view vertically
 	rootKey.Bind("Ctrl+X", "2").Do(func() {
@@ -145,7 +145,7 @@ func init() {
 		// tree.SetActiveTree(left)
 		tree.GetActiveTree().InsertRight(tree.GetActiveTree())
 	})
-	//
+	// Switch the split direction of the active view
 	rootKey.Bind("Ctrl+X", "8").Do(func() {
 		tree.GetActiveTree().SwitchSplitDirection()
 	})
@@ -159,7 +159,7 @@ func init() {
 		// tree.GetActiveTree().ToggleMaximizeActive(0.90)
 	})
 
-	// Operation mode
+	// Cycle through views (C-x o)
 	rootKey.Bind("Ctrl+X", "o").Do(func() {
 		tr := tree.GetActiveTree()
 		isMaximized := tr.IsMaximized()
@@ -172,7 +172,7 @@ func init() {
 		}
 	})
 
-	leafOpModeFactory := func() mode.Mode {
+	leafOpModeFactory := func(switchWindow bool) mode.Mode {
 		return modes.NewLeafOpMode(modeManager, `1234567890acdefgijmnopquwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ`, func(root *keychord.RootNode, vm *modes.LeafOpMode) {
 			root.Bind("h").Do(vm.SplitHorizontally)
 			root.Bind("v").Do(vm.SplitVertically)
@@ -196,13 +196,17 @@ func init() {
 				}
 				return "", keychord.DispatchNotFound
 			})
-		})
+		}, switchWindow)
 	}
 	// View operations mode
 	rootKey.Bind("Ctrl+X", "w").Do(func() {
-		modeManager.Push(leafOpModeFactory())
+		modeManager.Push(leafOpModeFactory(false))
 	})
-
+	// Switch window mode: select a view by its label (the mode ends after the
+	// selection). The splitter guides of the view operations mode are not drawn.
+	rootKey.Bind("Ctrl+X", "Ctrl+O").Do(func() {
+		modeManager.Push(leafOpModeFactory(true))
+	})
 }
 
 func shouldCancelMode(ek tcell.EventKey) bool {
