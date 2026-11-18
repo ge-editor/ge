@@ -23,7 +23,7 @@ endif
 # marklabel: Mark list shows the label stored when the mark was set.
 #            Without it, the text that is at the mark now is shown.
 #            $ make TAG="cts cgo debug marklabel"
-TAG ?= cts cgo debug
+TAG ?= cts cgo hunspell debug
 
 # Locale (ja_JP, en_US ...)
 LOCALE ?=
@@ -75,6 +75,19 @@ build:
 	@mkdir -p $(BUILD_DIR)
 	$(BUILD_FLAGS) go build -tags "$(BUILD_TAG_NAMES)" $(BUILD_OPTIONS) -o $(BUILD_DIR)/$(BINARY_NAME)
 
+# ge-remote: the client of a running ge, built apart from the editor
+# (no cgo, no editor packages). $ make remote
+REMOTE_BINARY_NAME = ge-remote
+ifeq ($(OS), windows)
+	REMOTE_BINARY_NAME := $(REMOTE_BINARY_NAME).exe
+endif
+
+.PHONY: remote
+remote:
+	@echo "Building $(REMOTE_BINARY_NAME) ($(OS) $(BIT)-bit)..."
+	@mkdir -p $(BUILD_DIR)
+	CGO_ENABLED=0 $(BUILD_FLAGS) go build -trimpath -o $(BUILD_DIR)/$(REMOTE_BINARY_NAME) ./cmd/ge-remote
+
 # Clean target
 .PHONY: clean
 clean:
@@ -89,5 +102,6 @@ help:
 	@echo '  OS=[linux|windows]'
 	@echo '  BIT=[64|32]'
 	@echo '  TAG="cts cgo debug"   (add marklabel: Mark list shows the stored label)'
+	@echo remote   (build the ge-remote client)
 	@echo clean
 	@echo help

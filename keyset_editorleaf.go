@@ -112,6 +112,7 @@ func KeysetEditorleaf(km *keychord.RootNode, editor *editorleaf.Editorleaf) {
 	})
 
 	// Mark list
+	// (the keys below are in markListUsage)
 	km.Bind("Alt+u").Do(func() {
 		mks := editor.FilterByCharacters("")
 		if len(mks) == 0 {
@@ -294,6 +295,7 @@ func KeysetEditorleaf(km *keychord.RootNode, editor *editorleaf.Editorleaf) {
 				KeysetMinibufferCommon(km, miniEditor)
 				bindPmKeymap(km, pm)
 			})
+			mbSession.Usage = markListUsage()
 			mb.Start(mbSession, func(result keychord.KeyDispatchTransition) {
 				updateItems()
 			})
@@ -649,7 +651,10 @@ func KeysetEditorleaf(km *keychord.RootNode, editor *editorleaf.Editorleaf) {
 					gecore.Echo.AddText(err.Error())
 					return
 				}
-				if info.IsDir() { // FIX: path != "." 条件を削除 (上で処理済み)
+				// A directory whose name is also the beginning of other
+				// entries (".git/" and ".gitignore") is listed with them,
+				// like a file: adding "/" would take the others away.
+				if info.IsDir() && !hasSiblingWithPrefix(path) { // FIX: path != "." 条件を削除 (上で処理済み)
 					updateBuffers(path)
 					updateItems("")
 					if result != keychord.DispatchExecuted {
@@ -682,4 +687,15 @@ func KeysetEditorleaf(km *keychord.RootNode, editor *editorleaf.Editorleaf) {
 	})
 	// ------------------------------
 
+}
+
+// markListUsage is what the echo line shows while the mark list is open: the
+// keys bound in the Alt+u handler.
+func markListUsage() []string {
+	return []string{
+		"Mark",
+		"Up/Down:select", "Enter:open here", "Alt-Enter:open in its workspace",
+		"Delete:remove mark", "Tab:complete |scope",
+		"C-g:quit",
+	}
 }

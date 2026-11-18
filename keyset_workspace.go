@@ -134,10 +134,23 @@ func switchWorkspaceMenu() {
 		KeysetMinibufferCommon(km, miniEditor)
 		bindPmKeymap(km, pm)
 	})
+	mbSession.Usage = workspaceMenuUsage()
 	mb.Start(mbSession, func(result keychord.KeyDispatchTransition) {
 		bytes, _, _ := mb.GetBytes()
 		updateItems(string(bytes))
 	})
+}
+
+// workspaceMenuUsage is what the echo line shows while the switch menu is
+// open: the keys bound in switchWorkspaceMenu.
+func workspaceMenuUsage() []string {
+	return []string{
+		"Workspace",
+		"Up/Down:select", "Enter:switch",
+		"Insert:new RootTree", "Delete:delete RootTree",
+		"Alt-Insert:new workspace", "Alt-Delete:delete workspace",
+		"C-g:quit",
+	}
 }
 
 // newRootTreePrompt asks for a RootTree name, then creates it in w and

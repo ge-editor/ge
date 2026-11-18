@@ -168,4 +168,14 @@ func KeysetEditorleafCommon(editorKey *keychord.RootNode, editor *editorleaf.Edi
 	// Indent / outdent the lines between the cursor and the mark
 	editorKey.Bind("Ctrl+X", ">").Do(editor.IndentRegion)
 	editorKey.Bind("Ctrl+X", "<").Do(editor.OutdentRegion)
+
+	// Case select mode: select the word around the cursor (Alt+F4: the text
+	// from the last mark, when it is near), then F4 changes its case.
+	editorKey.Bind("F4").Do(func() { startCaseSelect(editor, false) })
+	editorKey.Bind("Alt+F4").Do(func() { startCaseSelect(editor, true) })
+
+	// LSP
+	// [F6]
+	// editorKey.Bind("F2").Do(editor.LspGotoDefinition) // rename
+	editorKey.Bind("F12").Do(editor.LspGotoDefinition)
 }

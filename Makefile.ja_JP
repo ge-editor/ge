@@ -38,7 +38,7 @@ endif
 # Tag (release, develop, debug)
 # TAG ?= release
 # TAG ?= debug
-TAG ?= "cts cgo debug ja_JP
+TAG ?= cts cgo hunspell ja_JP debug
 
 # Locale (ja_JP, en_US ...)
 LOCALE ?= ja_JP

@@ -160,7 +160,7 @@ func init() {
 	})
 
 	// Cycle through views (C-x o)
-	rootKey.Bind("Ctrl+X", "o").Do(func() {
+	cycleThroughViews := func() {
 		tr := tree.GetActiveTree()
 		isMaximized := tr.IsMaximized()
 		if isMaximized {
@@ -170,7 +170,9 @@ func init() {
 		if isMaximized {
 			tr.MaximizeActive(0.90)
 		}
-	})
+	}
+	rootKey.Bind("F6").Do(func() { cycleThroughViews() })
+	rootKey.Bind("Ctrl+X", "o").Do(func() { cycleThroughViews() })
 
 	leafOpModeFactory := func(switchWindow bool) mode.Mode {
 		return modes.NewLeafOpMode(modeManager, `1234567890acdefgijmnopquwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ`, func(root *keychord.RootNode, vm *modes.LeafOpMode) {

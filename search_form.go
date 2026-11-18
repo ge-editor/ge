@@ -75,6 +75,7 @@ func startSearch(editor *editorleaf.Editorleaf) {
 			})
 		},
 	)
+	session.Usage = []string{"Search", "y:clear the results first", "n:keep them", "C-g:cancel"}
 	mb.Start(session, func(result keychord.KeyDispatchTransition) {})
 }
 
@@ -156,6 +157,7 @@ func startSearchForm(editor *editorleaf.Editorleaf) {
 			km.Bind("Alt+r").Do(func() {
 				replace = !replace
 				mb.SetFieldHidden(fieldReplace, !replace)
+				gecore.Echo.SetUsage(searchUsage(replace)...) // the keys differ
 			})
 
 			km.Bind("Ctrl+S").Do(editor.MoveNextFoundWord)
@@ -181,6 +183,7 @@ func startSearchForm(editor *editorleaf.Editorleaf) {
 			})
 		},
 	)
+	session.Usage = searchUsage(false)
 	session.Header = func() string {
 		return "Options: " + checkbox(replace, "Replace") +
 			", " + checkbox(cond.matchCase, "Match Case") +
@@ -197,4 +200,25 @@ func startSearchForm(editor *editorleaf.Editorleaf) {
 		}
 		runSearch(false)
 	})
+}
+
+// searchUsage is what the echo line shows while the search form is open: the
+// keys of the form (see the top of this file). Alt+Enter and Alt+a depend on
+// Replace, so the usage is set again when Replace is toggled.
+func searchUsage(replace bool) []string {
+	if replace {
+		return []string{
+			"Replace",
+			"Tab:other field", "Alt-Enter:replace this and go on", "Alt-a:replace all",
+			"C-s/C-r:next/prev", "Enter:newline",
+			"Alt-c/w/x:case/word/regex", "Alt-r:search only",
+			"C-g:cancel",
+		}
+	}
+	return []string{
+		"Search",
+		"C-s/C-r:next/prev", "Alt-Enter:finish", "Enter:newline",
+		"Alt-c/w/x:case/word/regex", "Alt-r:replace",
+		"C-g:cancel",
+	}
 }

@@ -35,7 +35,7 @@ var (
 )
 
 func ver() string {
-	v := "ge v0.1.20-dev"
+	v := "ge v0.1.21-dev"
 	w := ""
 	if buildTime != "" {
 		w = fmt.Sprintf(" - build %s", buildTime)
@@ -100,6 +100,11 @@ func main() {
 	// The buffers of the command line were created before any workspace
 	// existed: start their language servers now.
 	lspAttachExistingBuffers()
+
+	// Accept requests from ge-remote (see remote_server.go).
+	if srv := startRemoteServer(); srv != nil {
+		defer srv.Close()
+	}
 
 	mainLoop()
 }
@@ -272,6 +277,10 @@ func event(tev tcell.Event) {
 	switch ev := (tev).(type) {
 	case *tcell.EventInterrupt:
 		gelog.Debug("EventInterrupt")
+		if marker, ok := ev.Data().(string); ok && marker == remoteMarker {
+			handleRemoteJobs()
+			return
+		}
 		// gecore.Echo.AddText("Interrupt")
 
 		// treesitter debug

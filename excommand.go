@@ -9,6 +9,7 @@ import (
 	"github.com/ge-editor/gecore/excommand"
 	"github.com/ge-editor/gecore/killbuffer"
 	"github.com/ge-editor/gecore/state"
+	"github.com/ge-editor/utils"
 )
 
 // Implements
@@ -38,8 +39,7 @@ func init() {
 		CommandName:        "info",
 		CommandDescription: "Set editor information in kill-buffer.",
 		Run: func(ctx context.Context, args []string) (bool, error) {
-			l := len(*editorleaf.BufferSets)
-			s := ver() + "\n\n"
+			s := fmt.Sprintf("%s\n\nExecutable Base Name: %q\n\nProcess ID: %d\n\n", ver(), utils.GetExecutableBaseName(), os.Getpid())
 
 			cwd, err := os.Getwd()
 			if err != nil {
@@ -48,15 +48,22 @@ func init() {
 				s += fmt.Sprintf("Current Directory: %s\n\n", cwd)
 			}
 
-			dir, err := state.StateDir()
+			stateDir, err := state.StateDir()
 			if err != nil {
 				s += fmt.Sprintf("Failed to get state directory: %v\n\n", err)
 			} else {
-				s += fmt.Sprintf("State Directory: %s\n\n", dir)
+				s += fmt.Sprintf("State Directory: %s\n\n", stateDir)
+			}
+
+			configDir, err := os.UserConfigDir()
+			if err != nil {
+				s += fmt.Sprintf("Failed to get config directory: %v\n\n", err)
+			} else {
+				s += fmt.Sprintf("Config Directory: %s\n\n", configDir)
 			}
 
 			s += "editorleaf.BufferSets:\n"
-			for i := 0; i < l; i++ {
+			for i := 0; i < len(*editorleaf.BufferSets); i++ {
 				bs := (*editorleaf.BufferSets)[i]
 				s += fmt.Sprintf("- %02d: %s (Metas: %d)\n", i, bs.GetPath(), len(bs.GetMetas()))
 			}

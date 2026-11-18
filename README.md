@@ -281,7 +281,7 @@ For example, select a region by setting the mark with `C-space` and moving the c
 | `C-x 5` | Split active view horizontally |
 | `C-x 8` | Switch the split direction of the active view |
 | `C-x 9` | Toggle maximize active view |
-| `C-x o` | Cycle through views |
+| `C-x o`, `[F6]` | Cycle through views |
 | `C-x C-o` | Switch view: press the label shown on a view to select it (`h`, `v`, `k` also work); `C-g` quits |
 | `C-x C-b` | Switch buffer in the active view (prompt). The buffers are listed most recently used first |
 | `C-x k` | Kill buffer in the active view. The view shows the most recently used buffer |
@@ -428,6 +428,22 @@ Start with `ESC-x multiple-cursors`. While defining, the other keys move the rea
 | `C-x (` | Start keyboard macro recording |
 | `C-x )` | Stop keyboard macro recording |
 | `C-x e` (`e...`) | Stop keyboard macro recording and execute it |
+
+## Function Keys on Editorleaf
+
+| Key | Function |
+|---|---|
+| `C-x o`, `[F6]` | Cycle through views |
+| `[F4]` | Select the word at the cursor; press again to change its case |
+| `[Alt+F4]` | Select text between the mark and cursor, then use `[F4]` to change its case |
+| `lsp-goto-definition`, `[F12]` | Jump to the symbol's definition. |
+
+## Remote Control
+
+`ge-remote` controls a running editor instance from the command line. It can
+open files, switch workspaces and RootTrees, list running instances, and read
+or write the active buffer through standard input and output. Run
+`ge-remote --help` for options and examples.
 
 ## Components
 

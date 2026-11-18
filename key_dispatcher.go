@@ -194,6 +194,15 @@ func (l *modeLayer) Exclusive() bool {
 func (l *modeLayer) Priority() int { return 40 }
 
 func (l *modeLayer) Dispatch(ev tcell.EventKey) (string, keychord.KeyDispatchTransition) {
+	// A mode that implements mode.PassThrough can let a key leave it and be
+	// handled as if the mode had not been there: the mode is left here and
+	// the key is dispatched to what is below it (rootKey; if that does not
+	// know the key, Exclusive is false now and the key goes on to the leaf).
+	// Doing it in this layer keeps the key in the macro layer once only.
+	if p, ok := l.mm.CurrentMode().(mode.PassThrough); ok && p.PassThrough(ev) {
+		l.mm.Cancel()
+	}
+
 	return l.mm.ActiveKeys().Dispatch(ev)
 }
 
