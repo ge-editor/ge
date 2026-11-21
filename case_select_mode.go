@@ -18,12 +18,20 @@ import (
 //	         change the case of the selection (in the mode)
 //	Alt+F4   select the text between the last mark and the cursor if it is
 //	         at most 256 bytes, else as F4
+//	Delete, C-d   (in the mode) delete the selection and leave the mode; the
+//	         text stays in the kill buffer
 //
-// Any key other than F4 leaves the mode, and is then handled as usual (see
+// Any key other than F4, Delete and C-d leaves the mode, and is then handled as usual (see
 // PassThrough). C-g leaves it too, as it does every mode.
 type caseSelectMode struct {
 	editor *editorleaf.Editorleaf
 	root   *keychord.RootNode
+
+	// deleteKeys recognizes Delete and C-d the way the key maps do (a
+	// terminal reports C-d in more than one form); deleteHit is set by it
+	// for the key that PassThrough looked at last.
+	deleteKeys *keychord.RootNode
+	deleteHit  bool
 }
 
 func newCaseSelectMode(editor *editorleaf.Editorleaf) *caseSelectMode {
@@ -32,6 +40,11 @@ func newCaseSelectMode(editor *editorleaf.Editorleaf) *caseSelectMode {
 		root:   keychord.NewRootNode(),
 	}
 	m.root.BindKeyEvent(m.handleKey)
+
+	m.deleteKeys = keychord.NewRootNode()
+	hit := func() { m.deleteHit = true }
+	m.deleteKeys.Bind("Delete").Do(hit)
+	m.deleteKeys.Bind("Ctrl+d").Do(hit)
 	return m
 }
 
@@ -51,20 +64,31 @@ func isPlainF4(ev tcell.EventKey) bool {
 	return ev.Key() == tcell.KeyF4 && ev.Modifiers() == tcell.ModNone
 }
 
-// handleKey runs for the keys that PassThrough did not send away: F4.
+// handleKey runs for the keys that PassThrough did not send away: F4,
+// Delete and C-d.
 func (m *caseSelectMode) handleKey(ev tcell.EventKey) (string, keychord.KeyDispatchTransition) {
-	if isPlainF4(ev) {
+	switch {
+	case isPlainF4(ev):
 		m.editor.ToggleCaseSelect()
+		return "", keychord.DispatchExecuted
+
+	case m.deleteHit:
+		m.deleteHit = false
+		m.editor.DeleteCaseSelect()
+		modeManager.Cancel() // WillExit ends the selection
 		return "", keychord.DispatchExecuted
 	}
 	return "", keychord.DispatchNotFound
 }
 
-// PassThrough implements mode.PassThrough: every key but F4 leaves the mode
-// and is handled as if the mode had not been there. That includes Alt+F4,
-// which then selects again from the mark.
+// PassThrough implements mode.PassThrough: every key but F4, Delete and C-d
+// leaves the mode and is handled as if the mode had not been there. That
+// includes Alt+F4, which then selects again from the mark.
 func (m *caseSelectMode) PassThrough(ev tcell.EventKey) bool {
-	return !isPlainF4(ev)
+	m.deleteHit = false
+	m.deleteKeys.Dispatch(ev)
+	m.deleteKeys.Reset()
+	return !isPlainF4(ev) && !m.deleteHit
 }
 
 var _ mode.PassThrough = (*caseSelectMode)(nil)
@@ -79,7 +103,7 @@ func (m *caseSelectMode) CurrentMode() mode.Mode   { return m }
 // WillEnter shows the usage in the echo line until the mode is left. The
 // range itself was made by BeginCaseSelect before the mode was pushed.
 func (m *caseSelectMode) WillEnter() {
-	gecore.Echo.SetUsage("CaseSelect", "F4:change case", "other key:quit")
+	gecore.Echo.SetUsage("CaseSelect", "F4:change case", "Del/C-d:delete", "other key:quit")
 }
 
 // WillExit runs for every way the mode is left: the range is not shown any

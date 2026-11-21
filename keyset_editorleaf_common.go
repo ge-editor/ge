@@ -174,6 +174,11 @@ func KeysetEditorleafCommon(editorKey *keychord.RootNode, editor *editorleaf.Edi
 	editorKey.Bind("F4").Do(func() { startCaseSelect(editor, false) })
 	editorKey.Bind("Alt+F4").Do(func() { startCaseSelect(editor, true) })
 
+	// Matching bracket, comment the region, open the URL at the cursor.
+	editorKey.Bind("Alt+]").Do(editor.GotoMatchingBracket)
+	editorKey.Bind("Alt+;").Do(editor.ToggleCommentRegion)
+	editorKey.Bind("Alt+o").Do(editor.OpenURL)
+
 	// LSP
 	// [F6]
 	// editorKey.Bind("F2").Do(editor.LspGotoDefinition) // rename

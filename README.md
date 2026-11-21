@@ -2,7 +2,27 @@
 
 `ge` is a lightweight, Emacs-like text editor written in Go.
 
-Its workspace model separates the working environment from the screen layout. A Workspace can contain multiple RootTrees, each defining a different arrangement of editor views and other components. This makes it possible to switch between working layouts without managing separate editor instances.
+**ge is not an extensible editor; it is a reconfigurable editor core.**
+
+Rather than relying on runtime plugins or accumulating configurable features, ge is designed to be composed for specific purposes. Its functionality and behavior are determined primarily at build time, keeping the editor's structure explicit and predictable.
+
+## Workspace Model
+
+ge separates the working environment from the screen layout.
+
+A **Workspace** represents a working environment and can contain multiple **RootTrees**. Each RootTree defines a layout of Leaves, such as editors and other user interface components.
+
+This separation allows different working contexts and screen layouts to coexist and be switched independently.
+
+## Reconfiguration
+
+ge provides a core architecture that can be assembled with purpose-specific components.
+
+- **userleaf** — User-defined components, such as Explorer or mail client.
+- **language** — Language-specific functionality, including syntax analysis and LSP integration.
+- **locale** — Locale-specific input and key handling.
+
+Rather than adding functionality through plugins, these components are incorporated into the editor at build time.
 
 > **Note:** This project is currently in beta. It may experience bugs, crashes, or other issues.
 
@@ -37,6 +57,9 @@ The diagram illustrates the concepts; Explorer is currently in implementation te
   - Go
   - Markdown (without inline elements)
 - Search prompt with interactive searching
+- Find file starts in the current directory, displays the home directory as `~`, and expands `~` and `~user` when opening files
+- Match brackets, toggle comments on the marked region, and open URLs from the editor
+- Case selection can be deleted while keeping the selected text in the kill buffer
 - Extended commands, including shell-command integration
 - Language Server Protocol (LSP) support for language modes that provide a server
   - Diagnostics, hover documentation, and go to definition
@@ -103,6 +126,8 @@ unsaved and can be undone through the normal buffer undo history.
 - Add indent and outdent of a region (`C-x >`, `C-x <`) and word deletion (`Shift-Backspace`, `Shift-Delete`).
 - Add `C-x C-o` to switch views by label, and list buffers most recently used first.
 - Add `go-install-tools` for Go buffers and an interactive shell that keeps your shell's startup files.
+- Add bracket matching, comment-region toggling, URL opening, and deletion of case selections.
+- Improve Find file completion for `.` and `..`, start it in the current directory, and support home-directory paths.
 - Explorer leaf is in the implementation testing phase.
 
 ### Planned Features
@@ -270,6 +295,13 @@ For example, select a region by setting the mark with `C-space` and moving the c
 | `C-/` | Undo |
 | `C-x /` | Enter redo mode; press `/` to repeat redo, `C-g` to exit |
 
+Find file (`C-x C-f`) starts with the current directory and a trailing
+separator, so the next text narrows entries in that directory. The home
+directory is displayed as `~`; `~user` names another user's home directory.
+Prefix a tilde with a backslash (for example `\~notes`) to open a name that
+literally starts with `~`. Completion includes hidden entries when typing `.`
+or `..`.
+
 ### View and buffer operations
 
 | Key | Function |
@@ -436,6 +468,10 @@ Start with `ESC-x multiple-cursors`. While defining, the other keys move the rea
 | `C-x o`, `[F6]` | Cycle through views |
 | `[F4]` | Select the word at the cursor; press again to change its case |
 | `[Alt+F4]` | Select text between the mark and cursor, then use `[F4]` to change its case |
+| `Delete`, `C-d` (during case selection) | Delete the selection and leave it in the kill buffer |
+| `Alt+]` | Move to the matching bracket, skipping brackets in code comments and strings when supported by the language mode |
+| `Alt+;` | Toggle comments on the lines between the mark and cursor |
+| `Alt+o` | Open the URL at the cursor; copies it to the kill buffer if no system opener is available |
 | `lsp-goto-definition`, `[F12]` | Jump to the symbol's definition. |
 
 ## Remote Control
@@ -476,7 +512,7 @@ github.com/gdamore/tcell/v3 v3.5.0
 
 ## Screenshot
 
-<img src="./docs/screenshot.png" width="600" alt="ge text editor screenshot">
+<img src="./docs/screenshot.jpg" width="600" alt="ge text editor screenshot">
 
 ## License
 

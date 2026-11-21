@@ -535,7 +535,7 @@ func KeysetEditorleaf(km *keychord.RootNode, editor *editorleaf.Editorleaf) {
 						path = filepath.Join(dir, base)
 					}
 
-					info, err := os.Stat(path)
+					info, err := os.Stat(expandTilde(path))
 					if errors.Is(err, os.ErrNotExist) {
 						path := filepath.Join(filepath.Dir(dir), base)
 						mb.SetString(path)
@@ -547,7 +547,7 @@ func KeysetEditorleaf(km *keychord.RootNode, editor *editorleaf.Editorleaf) {
 							path := strings.TrimRight(path, SEP) + SEP
 							mb.SetString(path)
 							mb.Editor().MoveCursorEndOfLine()
-							updateBuffers(path)
+							updateBuffers(expandTilde(path))
 							updateItems("")
 						} else {
 							if path == current {
@@ -556,7 +556,7 @@ func KeysetEditorleaf(km *keychord.RootNode, editor *editorleaf.Editorleaf) {
 								// also listed): open it. Filling it in again
 								// changes nothing, so Enter would never open.
 								gecore.Echo.AddText("open:" + path)
-								editor.OpenFile(path)
+								editor.OpenFile(expandTilde(path))
 								close()
 								return
 							}
@@ -576,10 +576,11 @@ func KeysetEditorleaf(km *keychord.RootNode, editor *editorleaf.Editorleaf) {
 						path = "." + SEP
 					}
 
-					info, err := os.Stat(path)
+					// "~" is the home directory; the minibuffer keeps what was typed.
+					info, err := os.Stat(expandTilde(path))
 					if errors.Is(err, os.ErrNotExist) {
 						gecore.Echo.AddText("New file: " + path)
-						editor.OpenFile(path)
+						editor.OpenFile(expandTilde(path))
 						close()
 						return
 					} else if err != nil {
@@ -591,11 +592,11 @@ func KeysetEditorleaf(km *keychord.RootNode, editor *editorleaf.Editorleaf) {
 						path := strings.TrimRight(path, SEP) + SEP
 						mb.SetString(path)
 						mb.Editor().MoveCursorEndOfLine()
-						updateBuffers(path)
+						updateBuffers(expandTilde(path))
 						updateItems("")
 					} else {
 						gecore.Echo.AddText("open:" + path)
-						editor.OpenFile(path)
+						editor.OpenFile(expandTilde(path))
 						close()
 					}
 				}
@@ -637,10 +638,15 @@ func KeysetEditorleaf(km *keychord.RootNode, editor *editorleaf.Editorleaf) {
 					return
 				}
 
-				info, err := os.Stat(path)
+				// fsPath is the path of the file system ("~" is the home
+				// directory, and `\~x` is the name "~x"); path, as typed,
+				// is what the minibuffer shows and keeps.
+				fsPath := expandTilde(path)
+
+				info, err := os.Stat(fsPath)
 				if errors.Is(err, os.ErrNotExist) {
-					updateBuffers(filepath.Dir(path))
-					base := filepath.Base(path)
+					updateBuffers(filepath.Dir(fsPath))
+					base := filepath.Base(fsPath)
 					if base == "." {
 						base = ""
 					}
@@ -654,8 +660,12 @@ func KeysetEditorleaf(km *keychord.RootNode, editor *editorleaf.Editorleaf) {
 				// A directory whose name is also the beginning of other
 				// entries (".git/" and ".gitignore") is listed with them,
 				// like a file: adding "/" would take the others away.
-				if info.IsDir() && !hasSiblingWithPrefix(path) { // FIX: path != "." 条件を削除 (上で処理済み)
-					updateBuffers(path)
+				//
+				// "." and "dir/." are such names too (".git/" and
+				// ".gitignore"; "./" is not the only thing they can be), so no
+				// "/" is added while the directory has other hidden entries.
+				if info.IsDir() && !hasSiblingWithPrefix(fsPath) { // FIX: path != "." 条件を削除 (上で処理済み)
+					updateBuffers(fsPath)
 					updateItems("")
 					if result != keychord.DispatchExecuted {
 						b := mb.Editor().IsEndOfLine()
@@ -673,15 +683,22 @@ func KeysetEditorleaf(km *keychord.RootNode, editor *editorleaf.Editorleaf) {
 					// A file: keep listing its directory, narrowed by the name
 					// typed so far ("ge" also lists "ge.log"). Clearing the list
 					// here made the popupmenu empty at "ge".
-					updateBuffers(filepath.Dir(path))
-					updateItems(filepath.Base(path))
+					updateBuffers(filepath.Dir(fsPath))
+					updateItems(filepath.Base(fsPath))
 				}
 			})
-			// 初期値を設定
+			// 初期値: カレントディレクトリー (home は "~") と区切り文字 ("~/ge/")。
+			// 入力した名前はその下の名前になる。相対パスの扱いは今までと同じ。
 			initialString := ""
+			if cwd, err := os.Getwd(); err == nil {
+				home, _ := userHomeDir()
+				initialString = findFileInitial(cwd, home)
+			}
+			lastPath = initialString
 			mb.SetString(initialString)
 			mb.Editor().MoveCursorEndOfLine()
-			updateItems(initialString)
+			updateBuffers(expandTilde(initialString))
+			updateItems("")
 			pm.Active(true)
 		}
 	})
