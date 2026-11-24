@@ -33,4 +33,14 @@ func KeysetExplorerleaf(km *keychord.RootNode, ex *explorerleaf.ExplorerLeaf) {
 
 	km.Bind("Ctrl+L").Do(ex.Reload)
 	km.Bind("Tab").Do(ex.NextMode)
+
+	// Search: C-s opens the search form (explorer_search_form.go). When Tab
+	// brings the pane to the Search mode the form is opened too. + and -
+	// fold the result tree (handled by the leaf).
+	km.Bind("Ctrl+S").Do(func() { startExplorerSearch(ex) })
+	ex.SetModeEntered(func(name string) {
+		if name == "Search" {
+			startExplorerSearchForm(ex)
+		}
+	})
 }

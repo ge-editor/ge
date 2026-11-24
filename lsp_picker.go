@@ -44,7 +44,7 @@ func pickFromList(prompt, initial string, filterTexts, lines []string, choose fu
 		shown = shown[:0]
 		rows := []string{}
 		for i := range lines {
-			if filter != "" && !utils.ContainsAllCharacters(filterTexts[i], filter) {
+			if filter != "" && !utils.ContainsOrderedAllCharacters(filterTexts[i], filter) {
 				continue
 			}
 			shown = append(shown, i)

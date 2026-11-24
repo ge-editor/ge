@@ -109,7 +109,7 @@ func startRecentOpen(editor *editorleaf.Editorleaf) {
 			if len(shown) >= maxPickerRows {
 				continue
 			}
-			if filter != "" && !utils.ContainsAllCharacters(p, filter) {
+			if filter != "" && !utils.ContainsOrderedAllCharacters(p, filter) {
 				continue
 			}
 			shown = append(shown, p)

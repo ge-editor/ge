@@ -23,7 +23,11 @@ endif
 # marklabel: Mark list shows the label stored when the mark was set.
 #            Without it, the text that is at the mark now is shown.
 #            $ make TAG="cts cgo debug marklabel"
-TAG ?= cts cgo hunspell debug
+# git:       Marks the lines that changed since the last git commit in the
+#            line number area, and the ESC x commands git-hunk-show,
+#            git-hunk-copy, git-hunk-revert and git-refresh. It runs git.
+#            Remove it from TAG to build without.
+TAG ?= cts cgo hunspell git debug
 
 # Locale (ja_JP, en_US ...)
 LOCALE ?=
@@ -101,7 +105,7 @@ help:
 	@echo build:
 	@echo '  OS=[linux|windows]'
 	@echo '  BIT=[64|32]'
-	@echo '  TAG="cts cgo debug"   (add marklabel: Mark list shows the stored label)'
+	@echo '  TAG="cts cgo debug"   (add marklabel: Mark list shows the stored label; git: marks the lines changed since the commit)'
 	@echo remote   (build the ge-remote client)
 	@echo clean
 	@echo help

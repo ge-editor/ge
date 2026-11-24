@@ -112,6 +112,10 @@ Language servers may not implement every operation. Multi-file edits are
 validated and shown for confirmation before application; applied edits remain
 unsaved and can be undone through the normal buffer undo history.
 
+The editor also binds `F1` to the hover viewer, `F2` to rename the symbol
+(after checking that rename is available), and `F3` to LSP completion. `F5`
+and `Alt+z` open an interactive shell in the directory of the current file.
+
 ## Project Status
 
 ### Recent Work
@@ -164,10 +168,35 @@ go install github.com/ge-editor/ge@latest
 To enable Tree-sitter syntax highlighting (C runtime):
 
 ```bash
-go install -tags=cts github.com/ge-editor/ge@latest
+go install -tags="cts,cgo,hunspell" github.com/ge-editor/ge@latest
 ```
 
+With the `git` build tag, the lines that changed since the last git commit are marked in the line number area (see [Changes since the last commit](#changes-since-the-last-commit)). It runs `git`. With `make`, `git` is in the default `TAG`; remove it to build without: `make TAG="cts cgo hunspell debug"`. With `go install`: `-tags="cts,cgo,hunspell,git"`.
+
 With the `marklabel` build tag, the Mark list always shows the label stored when the mark was set. It does not read buffers or files. Without it, the list shows the text that is at the mark now. With `make`: `make TAG="cts cgo debug marklabel"`.
+
+### Changes since the last commit
+
+With the `git` build tag. The line number has a space on each side of it. A space shows two marks, one above the other (the upper half block `▀`, with a foreground and a background colour), so the line number area has room for four marks per row: two in the left space and two in the right one. `editorleaf.RegisterGutterProvider` adds what is marked there; a provider sets only the slots it owns.
+
+The first provider compares the text of the buffer (saved or not) with the file of the commit `HEAD` and marks the lines in the left space:
+
+| Mark | Meaning |
+| --- | --- |
+| green | a line that was added |
+| amber | a line that was changed |
+| red, lower half of the row above | lines that were deleted (upper half of the first row, if they were at the start) |
+
+ESC x commands for the marked place at the cursor:
+
+| Command | Description |
+| --- | --- |
+| `git-hunk-show` | Show the source of the commit in the minibuffer. In it, `w` copies it, `r` puts it back, `q` or Enter closes it. |
+| `git-hunk-copy` | Copy the source of the commit (kill buffer and clipboard). |
+| `git-hunk-revert` | Put the source of the commit back, as one undo step. |
+| `git-refresh` | Read the commit again and compare again. |
+
+The commit is read again when the repository changes (commit, checkout ...). A file that git does not know has no marks. A file that is not UTF-8 is not compared properly. A buffer that differs from the commit in more than about a thousand lines gets one mark for the whole changed part.
 
 ## Usage
 
@@ -307,6 +336,8 @@ or `..`.
 | Key | Function |
 |---|---|
 | `C-x w` | View operations mode |
+| `C-c <left>` `C-c <right>` | Make the active view narrower / wider (`shrink-window-horizontally`, `enlarge-window-horizontally`) and enter the window size mode: the arrow keys alone go on resizing, any other key leaves the mode and is handled as usual |
+| `C-c <down>` `C-c <up>` | Make the active view shorter / taller (`shrink-window`, `enlarge-window`) and enter the window size mode |
 | `C-x 0` | Kill active view |
 | `C-x 1` | Kill all other editor views (views of other types, such as the Explorer, stay) |
 | `C-x 2` | Split active view vertically |
@@ -314,6 +345,10 @@ or `..`.
 | `C-x 8` | Switch the split direction of the active view |
 | `C-x 9` | Toggle maximize active view |
 | `C-x o`, `[F6]` | Cycle through views |
+| `[F1]` | Show the language server's documentation for the symbol at the cursor in a scrollable minibuffer viewer |
+| `[F2]` | Rename the symbol through the language server, after reviewing and confirming the proposed edits |
+| `[F3]` | Complete the identifier at the cursor using the language server |
+| `[F5]`, `Alt+z` | Open an interactive shell in the current file's directory |
 | `C-x C-o` | Switch view: press the label shown on a view to select it (`h`, `v`, `k` also work); `C-g` quits |
 | `C-x C-b` | Switch buffer in the active view (prompt). The buffers are listed most recently used first |
 | `C-x k` | Kill buffer in the active view. The view shows the most recently used buffer |
@@ -399,7 +434,11 @@ The form has the fields `Search` and `Replace` (the latter only while Replace is
 | `C-r` | Move to previous match |
 | `M-Enter` | Without Replace: finish the search. With Replace: replace this match and go to the next |
 | `M-a` | With Replace: replace all matches (one undo step), then finish |
+| `M-p` | Bring the older text of the history of this field (what was searched for, or what was replaced with) |
+| `M-n` | Bring the newer text of the history of this field; after the newest, what you had typed |
 | `C-g` | Cancel |
+
+The history is kept for the next time (`search_history.json` in the state directory, next to the ESC x history). What is searched for is recorded when you go to a match (`C-s`, `C-r`), replace, finish with `M-Enter`, or the form is closed; what is replaced with is recorded when you replace. Each text is recorded as typed, including blanks at its ends and an empty replacement.
 
 ### Mark and region operations
 
@@ -407,7 +446,7 @@ The form has the fields `Search` and `Replace` (the latter only while Replace is
 |---|---|
 | `C-@`, `C-Space` | Set a mark at the cursor, or unset it if one is already there |
 | `C-x C-x` | Swap cursor and mark locations |
-| `M-u` (`Alt+u`) | Open the Mark list; Enter jumps in the current context, while `Alt+Enter` restores the workspace and RootTree when possible. `Delete` removes the selected mark; `\|all`, `\|workspaces`, `\|current` change the scope |
+| `M-u` (`Alt+u`) | Open the Mark list (each file is shown with the folder above it, `ge/main.go`, or `~/` for the home directory); Enter jumps in the current context, while `Alt+Enter` restores the workspace and RootTree when possible. `Delete` removes the selected mark; `\|all`, `\|workspaces`, `\|current` change the scope |
 | `C-w` | Kill region between cursor and mark |
 | `ESC-w`, `M-w` | Copy region between cursor and mark |
 | `C-y` | Yank (paste) previously killed or copied text |
@@ -419,7 +458,7 @@ The form has the fields `Search` and `Replace` (the latter only while Replace is
 
 | Key | Function |
 |---|---|
-| `M-p` | Command palette (a line number moves the cursor to that line) |
+| `M-p` (`Alt+p`) | Quick open: type to narrow a list of the open files, the 32 most recently opened files and the files under the directories of the workspace, and press Enter to open one in the current pane. Start the input with `@` to list the definitions (symbols from the language server) of the current file and of the open files of the same file type, and press Enter to move to one; a mark is left where the cursor was |
 | `C-x =` | Show information about the character under the cursor |
 | `C-x I` | Insert date |
 | `C-z` | Suspend |

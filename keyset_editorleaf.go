@@ -30,27 +30,12 @@ func KeysetEditorleaf(km *keychord.RootNode, editor *editorleaf.Editorleaf) {
 
 	km.Bind("Enter").Do(editor.Autoindent)
 
-	// Command palette
+	// Quick open (after Ctrl+P of VS Code): files, and @name for the
+	// definitions of this file type. See quickopen.go.
+	// (The command palette that was here only went to a line number, which
+	// Alt+g does.)
 	km.Bind("Alt+p").Do(func() {
-		mb := editorleaf.MinibufferManager()
-		if mb.IsActive() {
-			return
-		}
-
-		mbSession := editorleaf.NewSession("Command: ", func(km *keychord.RootNode, miniEditor *editorleaf.Editorleaf) {
-			// 最初にデフォルトキーをマッピングする
-			KeysetMinibufferCommon(km, miniEditor)
-
-			// このセッション専用のキーをマッピングする
-			km.Bind("Enter").Do(func() {
-				bytes, _, _ := mb.GetBytes()
-				text := string(bytes)
-				editor.CommandPalette(text)
-				gecore.Echo.AddText("Command: " + text)
-				mb.Close()
-			})
-		})
-		mb.Start(mbSession, nil)
+		startQuickOpen(editor)
 	})
 
 	km.Bind("Ctrl+X", "Ctrl+S").Do(func() {
@@ -483,7 +468,7 @@ func KeysetEditorleaf(km *keychord.RootNode, editor *editorleaf.Editorleaf) {
 				if buff.IsDir && buff.Path != "." {
 					item += SEP
 				}
-				if filter != "" && !utils.ContainsAllCharacters(item, filter) {
+				if filter != "" && !utils.ContainsOrderedAllCharacters(item, filter) {
 					continue
 				}
 				items = append(items, item)

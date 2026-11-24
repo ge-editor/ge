@@ -26,6 +26,8 @@ import (
 //	Alt+Enter  search only: finish (the results stay)
 //	           Replace on: replace this result and go to the next one
 //	Alt+a      Replace on: replace all results (one undo step), then finish
+//	Alt+p/n    older / newer text of the history of this field (what was
+//	           searched for, what was replaced with; see search_history.go)
 
 const (
 	fieldSearch  = 0
@@ -58,7 +60,7 @@ func startSearch(editor *editorleaf.Editorleaf) {
 	}
 
 	session := editorleaf.NewSession(
-		"初期化するか？(しないと重なる)[y/n]: ",
+		"Initialize? (Otherwise, it will overlap) [y/n]: ",
 		func(km *keychord.RootNode, miniEditor *editorleaf.Editorleaf) {
 			km.BindKeyEvent(func(ev tcell.EventKey) (string, keychord.KeyDispatchTransition) {
 				switch ev.Str() {
@@ -134,6 +136,40 @@ func startSearchForm(editor *editorleaf.Editorleaf) {
 		editor.SearchNow(lastOpts)
 	}
 
+	// The history of the fields: M-p / M-n walk through it. What is searched
+	// for is recorded when the text is used (a result is gone to, a replace is
+	// done, the form is finished or closed) and, with it, what is replaced
+	// with when it is used.
+	history := searchHistory()
+	var walkers [2]historyWalker
+	var lastSearch, recordedSearch string
+	recordSearch := func(text string) {
+		if text == "" || text == recordedSearch {
+			return // do not write the file at every C-s
+		}
+		recordedSearch = text
+		addSearchHistory(history, searchHistoryOwner, text)
+	}
+	recordReplace := func() {
+		addSearchHistory(history, replaceHistoryOwner, string(mb.FieldBytes(fieldReplace)))
+	}
+	recall := func(field int, older bool) {
+		current := string(mb.FieldBytes(field))
+		owner := historyOwnerOfField(field)
+		var text string
+		var ok bool
+		if older {
+			text, ok = walkers[field].older(current, func() []string { return searchHistoryTexts(history, owner) })
+		} else {
+			text, ok = walkers[field].newer()
+		}
+		if ok {
+			mb.SetFieldStringAtEnd(field, text)
+		} else if older {
+			gecore.Echo.AddText("No older history")
+		}
+	}
+
 	toggle := func(b *bool) func() {
 		return func() {
 			*b = !*b
@@ -160,14 +196,26 @@ func startSearchForm(editor *editorleaf.Editorleaf) {
 				gecore.Echo.SetUsage(searchUsage(replace)...) // the keys differ
 			})
 
-			km.Bind("Ctrl+S").Do(editor.MoveNextFoundWord)
-			km.Bind("Ctrl+R").Do(editor.MovePrevFoundWord)
+			km.Bind("Ctrl+S").Do(func() {
+				recordSearch(string(mb.FieldBytes(fieldSearch)))
+				editor.MoveNextFoundWord()
+			})
+			km.Bind("Ctrl+R").Do(func() {
+				recordSearch(string(mb.FieldBytes(fieldSearch)))
+				editor.MovePrevFoundWord()
+			})
+
+			// History of this field: M-p older, M-n newer.
+			km.Bind("Alt+p").Do(func() { recall(field, true) })
+			km.Bind("Alt+n").Do(func() { recall(field, false) })
 
 			km.Bind("Alt+Enter").Do(func() {
+				recordSearch(string(mb.FieldBytes(fieldSearch)))
 				if !replace {
 					mb.Close()
 					return
 				}
+				recordReplace()
 				syncSearch()
 				editor.ReplaceCurrent(string(mb.FieldBytes(fieldReplace)), cond.regex)
 			})
@@ -176,6 +224,8 @@ func startSearchForm(editor *editorleaf.Editorleaf) {
 					gecore.Echo.AddText("Replace is off (Alt+r)")
 					return
 				}
+				recordSearch(string(mb.FieldBytes(fieldSearch)))
+				recordReplace()
 				syncSearch()
 				if editor.ReplaceAll(string(mb.FieldBytes(fieldReplace)), cond.regex) > 0 {
 					mb.Close()
@@ -195,9 +245,12 @@ func startSearchForm(editor *editorleaf.Editorleaf) {
 	mb.Start(session, func(result keychord.KeyDispatchTransition) {
 		if !mb.IsActive() {
 			// The key closed the form: the fields are gone, and an empty
-			// text must not remove the results.
+			// text must not remove the results. What was searched for is
+			// kept in the history.
+			recordSearch(lastSearch)
 			return
 		}
+		lastSearch = string(mb.FieldBytes(fieldSearch))
 		runSearch(false)
 	})
 }
@@ -210,14 +263,14 @@ func searchUsage(replace bool) []string {
 		return []string{
 			"Replace",
 			"Tab:other field", "Alt-Enter:replace this and go on", "Alt-a:replace all",
-			"C-s/C-r:next/prev", "Enter:newline",
+			"C-s/C-r:next/prev", "Enter:newline", "M-p/M-n:history",
 			"Alt-c/w/x:case/word/regex", "Alt-r:search only",
 			"C-g:cancel",
 		}
 	}
 	return []string{
 		"Search",
-		"C-s/C-r:next/prev", "Alt-Enter:finish", "Enter:newline",
+		"C-s/C-r:next/prev", "Alt-Enter:finish", "Enter:newline", "M-p/M-n:history",
 		"Alt-c/w/x:case/word/regex", "Alt-r:replace",
 		"C-g:cancel",
 	}

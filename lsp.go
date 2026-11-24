@@ -313,6 +313,13 @@ func (lspService) managerOf(eb *editbuffer.EditBuffer) (*lsp.Manager, lsp.Buffer
 	return nil, nil, false
 }
 
+// HasLanguageServer implements editorleaf.LanguageServerChecker: whether a
+// language server has eb open (what the requests need, see managerOf).
+func (s lspService) HasLanguageServer(eb *editbuffer.EditBuffer) bool {
+	_, _, ok := s.managerOf(eb)
+	return ok
+}
+
 func (s lspService) Hover(eb *editbuffer.EditBuffer, pos editbuffer.RowsPos, done func(string, error)) {
 	m, b, ok := s.managerOf(eb)
 	if !ok {
@@ -506,4 +513,3 @@ func toEditorleafWorkspaceEdit(we *lsp.WorkspaceEdit) *editorleaf.WorkspaceEdit 
 	}
 	return out
 }
-

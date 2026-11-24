@@ -204,6 +204,11 @@ func init() {
 	rootKey.Bind("Ctrl+X", "w").Do(func() {
 		modeManager.Push(leafOpModeFactory(false))
 	})
+	// Window size mode: C-c and an arrow key resize the active window and
+	// enter the mode, in which the arrow keys go on resizing. See
+	// window_resize_mode.go.
+	bindWindowResizeEntry(rootKey)
+
 	// Switch window mode: select a view by its label (the mode ends after the
 	// selection). The splitter guides of the view operations mode are not drawn.
 	rootKey.Bind("Ctrl+X", "Ctrl+O").Do(func() {

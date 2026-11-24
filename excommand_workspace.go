@@ -140,7 +140,7 @@ func completeRenameTargets(input string) []string {
 		if seen[t.name] {
 			continue
 		}
-		if input == "" || utils.ContainsAllCharacters(t.name, input) {
+		if input == "" || utils.ContainsOrderedAllCharacters(t.name, input) {
 			seen[t.name] = true
 			items = append(items, t.name)
 		}
@@ -367,7 +367,7 @@ func completeWorkspaceScope(input string) []string {
 		}
 		all = append(all, scopeValues()...)
 		for _, item := range all {
-			if first == "" || utils.ContainsAllCharacters(item, first) {
+			if first == "" || utils.ContainsOrderedAllCharacters(item, first) {
 				items = append(items, item)
 			}
 		}
@@ -378,7 +378,7 @@ func completeWorkspaceScope(input string) []string {
 	}
 	rest = strings.TrimSpace(rest)
 	for _, v := range scopeValues() {
-		if rest == "" || utils.ContainsAllCharacters(v, rest) {
+		if rest == "" || utils.ContainsOrderedAllCharacters(v, rest) {
 			items = append(items, first+" "+v)
 		}
 	}

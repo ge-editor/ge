@@ -10,6 +10,7 @@ import (
 	"github.com/ge-editor/gecore"
 	"github.com/ge-editor/gecore/mode"
 	"github.com/ge-editor/gecore/modes"
+	"github.com/ge-editor/gecore/overlay"
 	"github.com/ge-editor/gecore/screen"
 	"github.com/ge-editor/gelog"
 	"github.com/ge-editor/keychord"
@@ -180,7 +181,77 @@ func KeysetEditorleafCommon(editorKey *keychord.RootNode, editor *editorleaf.Edi
 	editorKey.Bind("Alt+o").Do(editor.OpenURL)
 
 	// LSP
-	// [F6]
-	// editorKey.Bind("F2").Do(editor.LspGotoDefinition) // rename
+
+	// F1: lsp-hover, the documentation of the symbol at the cursor. The
+	// minibuffer shows it (see showHoverInMinibuffer); so it does for ESC x
+	editorKey.Bind("F1").Do(editor.LspHover)
+	// F2: ask for the new name, then lsp-rename-symbol
+	editorKey.Bind("F2").Do(func() { promptLspRename(editor) })
+	// F3: ESC x lsp-completion, complete the identifier at the cursor, chosen
+	// from the list of the language server.
+	editorKey.Bind("F3").Do(func() { runExCommand(editor, "lsp-completion") })
+	// F5 and Alt+z: ESC x shell, an interactive shell in the directory of the
+	// file. (C-z is the suspend of ge itself, in keyset.go.)
+	editorKey.Bind("F5").Do(func() { runExCommand(editor, "shell") })
+	editorKey.Bind("Alt+z").Do(func() { runExCommand(editor, "shell") })
+	// F6 Cycle through views
+	// F12
 	editorKey.Bind("F12").Do(editor.LspGotoDefinition)
+}
+
+func init() {
+	editorleaf.SetHoverViewer(showHoverInMinibuffer)
+}
+
+// showHoverInMinibuffer is the hover viewer (F1, ESC x lsp-hover): it shows
+// the documentation in the minibuffer, which has room for several rows, as a
+// viewer: the text cannot be changed. q, Enter and F1 close it (C-g does too,
+// as for every minibuffer).
+func showHoverInMinibuffer(text string) {
+	mb := editorleaf.MinibufferManager()
+
+	session := editorleaf.NewSession("", func(km *keychord.RootNode, ed *editorleaf.Editorleaf) {
+		view := keychord.NewRootNode()
+		closeViewer := func() { mb.Close() }
+
+		for _, k := range []string{"q", "Enter", "F1"} {
+			view.Bind(k).Do(closeViewer)
+		}
+
+		view.Bind("Down").Do(ed.MoveCursorNextLine)
+		view.Bind("Ctrl+N").Do(ed.MoveCursorNextLine)
+		view.Bind("Up").Do(ed.MoveCursorPrevLine)
+		view.Bind("Ctrl+P").Do(ed.MoveCursorPrevLine)
+		view.Bind("Right").Do(ed.MoveCursorForward)
+		view.Bind("Ctrl+F").Do(ed.MoveCursorForward)
+		view.Bind("Left").Do(ed.MoveCursorBackward)
+		view.Bind("Ctrl+B").Do(ed.MoveCursorBackward)
+		view.Bind("PgDn").Do(ed.MoveViewHalfForward)
+		view.Bind("Ctrl+V").Do(ed.MoveViewHalfForward)
+		view.Bind("PgUp").Do(ed.MoveViewHalfBackward)
+		view.Bind("Alt+v").Do(ed.MoveViewHalfBackward)
+		view.Bind("Home").Do(ed.MoveCursorBeginningOfLine)
+		view.Bind("Ctrl+A").Do(ed.MoveCursorBeginningOfLogicalLine)
+		view.Bind("End").Do(ed.MoveCursorEndOfLine)
+		view.Bind("Ctrl+E").Do(ed.MoveCursorEndOfLogicalLine)
+		view.Bind("Esc", "<").Do(ed.MoveCursorBeginningOfFile)
+		view.Bind("Esc", ">").Do(ed.MoveCursorEndOfFile)
+		view.Bind("Alt+o").Do(ed.OpenURL)
+
+		// The viewer's keys are found here, ahead of the editor, which would
+		// type what no key is bound to. Whatever they do not know is taken and
+		// dropped (and so is the half of a key sequence that does not finish).
+		km.BindKeyEvent(func(ev tcell.EventKey) (string, keychord.KeyDispatchTransition) {
+			view.Dispatch(ev)
+			return "", keychord.DispatchExecuted
+		})
+	})
+	session.Usage = []string{"Hover", "q:close", "C-v/M-v:scroll", "M-o:open URL"}
+
+	mb.Start(session, nil)
+	mb.SetString(text)
+	mb.Editor().MoveCursorBeginningOfFile()
+
+	// The height of the minibuffer follows the number of rows of the text.
+	overlay.OverlayManager().Layout(screen.Get().Rect)
 }

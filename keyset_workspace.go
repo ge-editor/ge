@@ -256,7 +256,7 @@ func workspaceMenuItems(filter string) ([]string, []workspace.Entry) {
 	entries := make([]workspace.Entry, 0, len(all))
 	for _, e := range all {
 		text := e.Workspace.Name + " " + e.RootTree.Name
-		if filter != "" && !utils.ContainsAllCharacters(text, filter) {
+		if filter != "" && !utils.ContainsOrderedAllCharacters(text, filter) {
 			continue
 		}
 		entries = append(entries, e)

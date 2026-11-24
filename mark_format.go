@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 
 	"github.com/ge-editor/editorleaf"
@@ -14,13 +15,15 @@ import (
 //
 //	[Workspace-name...] file-name... LineNumber text at the mark...
 //
-// The columns are aligned; what is too long ends with "...". The text is what
-// is at the mark now (see editorleaf.MarkTextCache), not the label that was
-// stored when the mark was set.
+// The file name carries the name of the folder it is in ("ge/main.go"), and
+// a file directly in the home directory is shown as "~/notes.txt"; see
+// fileLabel. The columns are aligned; what is too long ends with "...". The
+// text is what is at the mark now (see editorleaf.MarkTextCache), not the
+// label that was stored when the mark was set.
 
 const (
 	markWorkspaceMax = 14 // cells of the workspace name
-	markFileMax      = 28 // cells of the file name
+	markFileMax      = 40 // cells of the file name with its folder
 	markTextMin      = 10 // the text keeps at least this much
 )
 
@@ -43,10 +46,34 @@ func newMarkRow(mk *mark.Mark, texts *editorleaf.MarkTextCache) markRow {
 	}
 	return markRow{
 		workspace: ws,
-		file:      filepath.Base(mk.FilePath),
+		file:      fileLabel(mk.FilePath, userHome()),
 		line:      mk.RowIndex + 1,
 		text:      texts.Text(mk),
 	}
+}
+
+// userHome is the home directory, or "" if it is not known.
+func userHome() string {
+	home, _ := os.UserHomeDir()
+	return home
+}
+
+// fileLabel is how a file is named in a list: its name with the name of the
+// folder one level up, "folder/name". A file directly in the home directory
+// has "~/" instead of the folder name, and one directly in the root
+// directory has "/". A path without a folder is only its name.
+func fileLabel(path, home string) string {
+	name := filepath.Base(path)
+	dir := filepath.Dir(path)
+	switch {
+	case home != "" && filepath.Clean(dir) == filepath.Clean(home):
+		return "~/" + name
+	case dir == "." || dir == "":
+		return name
+	case dir == string(filepath.Separator) || dir == filepath.VolumeName(dir)+string(filepath.Separator):
+		return string(filepath.Separator) + name
+	}
+	return filepath.Base(dir) + "/" + name
 }
 
 // filterText is what the text filter of the Mark list is applied to.

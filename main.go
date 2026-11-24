@@ -268,10 +268,11 @@ func event(tev tcell.Event) {
 	// treesitter
 	editorleaf.ApplyPendingSyntaxUpdates()
 
-	/* gelog.Debug("EVENT",
-		"type", fmt.Sprintf("%T", tev),
-		"event", fmt.Sprintf("%v", tev),
-	)
+	/*
+		gelog.Debug("EVENT",
+			"type", fmt.Sprintf("%T", tev),
+			"event", fmt.Sprintf("%v", tev),
+		)
 	*/
 
 	switch ev := (tev).(type) {
@@ -302,6 +303,10 @@ func event(tev tcell.Event) {
 		dispatch(*ev)
 
 	case *tcell.EventMouse:
+		// The leaf under the pointer gets the event (the explorer opens a
+		// file on a click and scrolls with the wheel).
+		tree.DispatchMouse(*ev)
+
 		btn := ev.Buttons()
 		if btn&tcell.WheelDown != 0 {
 			// x, y := ev.Position()
