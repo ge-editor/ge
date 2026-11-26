@@ -29,8 +29,14 @@ func newPopupmenuKeymap() *keychord.RootNode {
 	bind("Down", (*popupmenu.PopupmenuStruct).CursorForward)
 	bind("Ctrl+P", (*popupmenu.PopupmenuStruct).CursorBackward)
 	bind("Up", (*popupmenu.PopupmenuStruct).CursorBackward)
+	bind("PgDn", (*popupmenu.PopupmenuStruct).CursorPageForward)
+	bind("Ctrl+V", (*popupmenu.PopupmenuStruct).CursorPageForward)
+	bind("PgUp", (*popupmenu.PopupmenuStruct).CursorPageBackward)
+	bind("Alt+v", (*popupmenu.PopupmenuStruct).CursorPageBackward)
 	bind("Home", (*popupmenu.PopupmenuStruct).CursorHome)
+	bind("Ctrl+A", (*popupmenu.PopupmenuStruct).CursorHome)
 	bind("End", (*popupmenu.PopupmenuStruct).CursorEnd)
+	bind("Ctrl+E", (*popupmenu.PopupmenuStruct).CursorEnd)
 
 	return km
 }
@@ -40,9 +46,14 @@ func newPopupmenuKeymap() *keychord.RootNode {
 // popupmenuLayer dispatches the popupmenu navigation keys.
 //
 // The layer is active only while a popupmenu is actually shown, so while it
-// is hidden or empty, Up/Down/Home/End/Ctrl+N/Ctrl+P reach the minibuffer
-// layer unchanged. The layer is non-exclusive: unbound keys continue to the
-// minibuffer layer.
+// is hidden or empty, these keys reach the minibuffer layer unchanged (the
+// editing keys of the minibuffer: Ctrl+A/E, Home/End, Ctrl+V, Alt+v, ...).
+//
+//	Ctrl+N / Down, Ctrl+P / Up   next / previous item
+//	PgDn / Ctrl+V, PgUp / Alt+v  one page down / up
+//	Home / Ctrl+A, End / Ctrl+E  first / last item
+//
+// The layer is non-exclusive: unbound keys continue to the minibuffer layer.
 //
 // Session specific keys (Enter, Alt+Enter, ...) stay in the minibuffer keymap
 // because they depend on the session's items.

@@ -3,8 +3,6 @@ package main
 import (
 	"time"
 
-	"github.com/gdamore/tcell/v3"
-
 	"github.com/ge-editor/editorleaf"
 	"github.com/ge-editor/editorleaf/search"
 	"github.com/ge-editor/gecore"
@@ -13,21 +11,25 @@ import (
 
 // The search / replace form of the minibuffer:
 //
-//	Options: □Replace, ▣Match Case, □Whole word, □Use Regex
+//	Options: □Replace, ▣Match Case, □Whole word, □Use Regex, Initialize
 //	Search: ...        (several rows allowed)
 //	Replace: ...       (only while Replace is on)
 //
-// Keys of the form (the others are the editing keys of the minibuffer; Enter
-// types a newline):
+// Keys of the form (the others are the editing keys of the minibuffer):
 //
-//	Tab        move to the other field
-//	Alt+r/c/w/x  toggle Replace / Match Case / Whole word / Use Regex
-//	Ctrl+S/R   next / previous result
-//	Alt+Enter  search only: finish (the results stay)
-//	           Replace on: replace this result and go to the next one
-//	Alt+a      Replace on: replace all results (one undo step), then finish
-//	Alt+p/n    older / newer text of the history of this field (what was
-//	           searched for, what was replaced with; see search_history.go)
+//	Tab, Shift+Tab  move the focus: Search -> Replace (while Replace is on)
+//	                -> the row of options -> Search (Shift+Tab: the other way)
+//	Enter, Ctrl+J   type a newline
+//	Ctrl+S/R        next / previous result
+//	Alt+Enter       Replace on: replace this result and go to the next one
+//	Alt+a           Replace on: replace all results (one undo step), then finish
+//	Alt+p/n         older / newer text of the history of this field (what was
+//	                searched for, what was replaced with; see search_history.go)
+//	Ctrl+G          close the form; the results stay
+//
+// The row of options (Replace, Match Case, Whole word, Use Regex, Initialize):
+// with the focus on it, Left/Right (C-b/C-f) choose an option and Space
+// switches it; Initialize clears all the results of the search at once.
 
 const (
 	fieldSearch  = 0
@@ -46,39 +48,11 @@ func checkbox(on bool, label string) string {
 	return "□" + label
 }
 
-// startSearch is what Ctrl+S calls. If results of earlier search modes stay,
-// it asks whether to clear them first: without clearing, the new results
-// overlap the old ones (they are shown together and cannot be told apart).
+// startSearch is what Ctrl+S calls. The results of earlier search modes stay
+// and the new results overlap them (BeginSearch tells so); the Initialize
+// option of the form clears them.
 func startSearch(editor *editorleaf.Editorleaf) {
-	mb := editorleaf.MinibufferManager()
-	if mb.IsActive() {
-		return
-	}
-	if !editor.HasSearchResults() {
-		startSearchForm(editor)
-		return
-	}
-
-	session := editorleaf.NewSession(
-		"Initialize? (Otherwise, it will overlap) [y/n]: ",
-		func(km *keychord.RootNode, miniEditor *editorleaf.Editorleaf) {
-			km.BindKeyEvent(func(ev tcell.EventKey) (string, keychord.KeyDispatchTransition) {
-				switch ev.Str() {
-				case "y", "Y":
-					editor.ClearSearch()
-					mb.Close()
-					startSearchForm(editor)
-				case "n", "N":
-					mb.Close()
-					startSearchForm(editor)
-				}
-				// Any other key is ignored; Ctrl+G cancels as always.
-				return "", keychord.DispatchExecuted
-			})
-		},
-	)
-	session.Usage = []string{"Search", "y:clear the results first", "n:keep them", "C-g:cancel"}
-	mb.Start(session, func(result keychord.KeyDispatchTransition) {})
+	startSearchForm(editor)
 }
 
 func startSearchForm(editor *editorleaf.Editorleaf) {
@@ -178,6 +152,72 @@ func startSearchForm(editor *editorleaf.Editorleaf) {
 		}
 	}
 
+	// What the keys do. They work in the fields and in the row of options.
+	nextResult := func() {
+		recordSearch(string(mb.FieldBytes(fieldSearch)))
+		editor.MoveNextFoundWord()
+	}
+	prevResult := func() {
+		recordSearch(string(mb.FieldBytes(fieldSearch)))
+		editor.MovePrevFoundWord()
+	}
+	// Alt+Enter: replace this result and go to the next one. There is nothing
+	// to do while Replace is off (C-g closes the form, the results stay).
+	replaceThis := func() {
+		if !replace {
+			gecore.Echo.AddText("Replace is off (Tab to the options, Space on Replace)")
+			return
+		}
+		recordSearch(string(mb.FieldBytes(fieldSearch)))
+		recordReplace()
+		syncSearch()
+		editor.ReplaceCurrent(string(mb.FieldBytes(fieldReplace)), cond.regex)
+	}
+	replaceAll := func() {
+		if !replace {
+			gecore.Echo.AddText("Replace is off (Tab to the options, Space on Replace)")
+			return
+		}
+		recordSearch(string(mb.FieldBytes(fieldSearch)))
+		recordReplace()
+		syncSearch()
+		if editor.ReplaceAll(string(mb.FieldBytes(fieldReplace)), cond.regex) > 0 {
+			mb.Close()
+		}
+	}
+	bindFormKeys := func(km *keychord.RootNode) {
+		km.Bind("Ctrl+S").Do(nextResult)
+		km.Bind("Ctrl+R").Do(prevResult)
+		km.Bind("Alt+Enter").Do(replaceThis)
+		km.Bind("Alt+a").Do(replaceAll)
+	}
+
+	// The row of options: Space switches the chosen one.
+	row := &formOptionRow{opts: []formOption{
+		{
+			text: func() string { return checkbox(replace, "Replace") },
+			toggle: func() {
+				replace = !replace
+				mb.SetFieldHidden(fieldReplace, !replace)
+				gecore.Echo.SetUsage(searchUsage(replace)...) // the keys differ
+			},
+		},
+		{text: func() string { return checkbox(cond.matchCase, "Match Case") }, toggle: toggle(&cond.matchCase)},
+		{text: func() string { return checkbox(cond.wholeWord, "Whole word") }, toggle: toggle(&cond.wholeWord)},
+		{text: func() string { return checkbox(cond.regex, "Use Regex") }, toggle: toggle(&cond.regex)},
+		{
+			// Not a condition: Space clears all the results at once (the
+			// earlier ones too), and the text of the form is searched again.
+			text: func() string { return "Initialize" },
+			toggle: func() {
+				editor.ClearSearch()
+				lastOpts = search.Options{}
+				runSearch(true)
+				gecore.Echo.AddText("Search results initialized")
+			},
+		},
+	}}
+
 	session := editorleaf.NewFormSession(
 		[]string{"Search: ", "Replace: "},
 		func(field int, km *keychord.RootNode, miniEditor *editorleaf.Editorleaf) {
@@ -185,61 +225,21 @@ func startSearchForm(editor *editorleaf.Editorleaf) {
 			KeysetMinibufferCommon(km, miniEditor)
 
 			// このセッション専用のキーをマッピングする
-			km.Bind("Tab").Do(mb.FocusNextField)
+			bindFormFocus(km, mb)
+			bindFormKeys(km)
 
-			km.Bind("Alt+c").Do(toggle(&cond.matchCase))
-			km.Bind("Alt+w").Do(toggle(&cond.wholeWord)) // Alt+w (copy) is not needed here
-			km.Bind("Alt+x").Do(toggle(&cond.regex))
-			km.Bind("Alt+r").Do(func() {
-				replace = !replace
-				mb.SetFieldHidden(fieldReplace, !replace)
-				gecore.Echo.SetUsage(searchUsage(replace)...) // the keys differ
-			})
-
-			km.Bind("Ctrl+S").Do(func() {
-				recordSearch(string(mb.FieldBytes(fieldSearch)))
-				editor.MoveNextFoundWord()
-			})
-			km.Bind("Ctrl+R").Do(func() {
-				recordSearch(string(mb.FieldBytes(fieldSearch)))
-				editor.MovePrevFoundWord()
-			})
+			// A newline is typed with Enter or C-j (C-j is in the common
+			// keys); no indentation is added to the text that is searched.
+			km.Bind("Enter").Do(func() { miniEditor.InsertRune('\n') })
 
 			// History of this field: M-p older, M-n newer.
 			km.Bind("Alt+p").Do(func() { recall(field, true) })
 			km.Bind("Alt+n").Do(func() { recall(field, false) })
-
-			km.Bind("Alt+Enter").Do(func() {
-				recordSearch(string(mb.FieldBytes(fieldSearch)))
-				if !replace {
-					mb.Close()
-					return
-				}
-				recordReplace()
-				syncSearch()
-				editor.ReplaceCurrent(string(mb.FieldBytes(fieldReplace)), cond.regex)
-			})
-			km.Bind("Alt+a").Do(func() {
-				if !replace {
-					gecore.Echo.AddText("Replace is off (Alt+r)")
-					return
-				}
-				recordSearch(string(mb.FieldBytes(fieldSearch)))
-				recordReplace()
-				syncSearch()
-				if editor.ReplaceAll(string(mb.FieldBytes(fieldReplace)), cond.regex) > 0 {
-					mb.Close()
-				}
-			})
 		},
 	)
+	session.OptionKeys = row.keys(mb, bindFormKeys)
 	session.Usage = searchUsage(false)
-	session.Header = func() string {
-		return "Options: " + checkbox(replace, "Replace") +
-			", " + checkbox(cond.matchCase, "Match Case") +
-			", " + checkbox(cond.wholeWord, "Whole word") +
-			", " + checkbox(cond.regex, "Use Regex")
-	}
+	session.Header = func() string { return row.header(mb.OptionFocused()) }
 	session.SetHidden(fieldReplace, true)
 
 	mb.Start(session, func(result keychord.KeyDispatchTransition) {
@@ -262,16 +262,15 @@ func searchUsage(replace bool) []string {
 	if replace {
 		return []string{
 			"Replace",
-			"Tab:other field", "Alt-Enter:replace this and go on", "Alt-a:replace all",
-			"C-s/C-r:next/prev", "Enter:newline", "M-p/M-n:history",
-			"Alt-c/w/x:case/word/regex", "Alt-r:search only",
+			"Tab/S-Tab:field/options", "C-s/C-r:next/prev", "M-p/M-n:history",
+			"Enter/C-j:newline", "Alt-Enter:replace this and go on", "Alt-a:replace all",
 			"C-g:cancel",
 		}
 	}
 	return []string{
 		"Search",
-		"C-s/C-r:next/prev", "Alt-Enter:finish", "Enter:newline", "M-p/M-n:history",
-		"Alt-c/w/x:case/word/regex", "Alt-r:replace",
+		"Tab/S-Tab:field/options", "C-s/C-r:next/prev", "M-p/M-n:history",
+		"Enter/C-j:newline",
 		"C-g:cancel",
 	}
 }

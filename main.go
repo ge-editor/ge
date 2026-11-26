@@ -35,7 +35,7 @@ var (
 )
 
 func ver() string {
-	v := "ge v0.1.21-dev"
+	v := "ge v0.1.23-dev"
 	w := ""
 	if buildTime != "" {
 		w = fmt.Sprintf(" - build %s", buildTime)

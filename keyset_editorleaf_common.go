@@ -205,7 +205,7 @@ func init() {
 
 // showHoverInMinibuffer is the hover viewer (F1, ESC x lsp-hover): it shows
 // the documentation in the minibuffer, which has room for several rows, as a
-// viewer: the text cannot be changed. q, Enter and F1 close it (C-g does too,
+// viewer: the text cannot be changed. Enter and F1 close it (C-g does too,
 // as for every minibuffer).
 func showHoverInMinibuffer(text string) {
 	mb := editorleaf.MinibufferManager()
@@ -214,7 +214,7 @@ func showHoverInMinibuffer(text string) {
 		view := keychord.NewRootNode()
 		closeViewer := func() { mb.Close() }
 
-		for _, k := range []string{"q", "Enter", "F1"} {
+		for _, k := range []string{"Enter", "F1"} {
 			view.Bind(k).Do(closeViewer)
 		}
 
@@ -246,7 +246,7 @@ func showHoverInMinibuffer(text string) {
 			return "", keychord.DispatchExecuted
 		})
 	})
-	session.Usage = []string{"Hover", "q:close", "C-v/M-v:scroll", "M-o:open URL"}
+	session.Usage = []string{"Hover", "Enter/F1/C-g:close", "C-v/M-v:scroll", "M-o:open URL"}
 
 	mb.Start(session, nil)
 	mb.SetString(text)

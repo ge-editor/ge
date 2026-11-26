@@ -331,18 +331,20 @@ func gitHunkShow() error {
 }
 
 // showGitOriginal shows text in the minibuffer as a viewer, as the hover
-// text is shown: it cannot be changed. w copies it, r puts it back (onRevert),
-// q and Enter close it (C-g too).
+// text is shown: it cannot be changed. w copies it (Alt+w and Esc w too), r puts
+// it back (onRevert), Enter closes it (C-g too). The movement keys are those
+// of the minibuffer.
 func showGitOriginal(text string, onCopy, onRevert func()) {
 	mb := editorleaf.MinibufferManager()
 
 	session := editorleaf.NewSession("", func(km *keychord.RootNode, ed *editorleaf.Editorleaf) {
 		view := keychord.NewRootNode()
-		for _, k := range []string{"q", "Enter"} {
+		for _, k := range []string{"Enter"} {
 			view.Bind(k).Do(func() { mb.Close() })
 		}
 		view.Bind("w").Do(onCopy)
 		view.Bind("Alt+w").Do(onCopy)
+		view.Bind("Esc", "w").Do(onCopy)
 		view.Bind("r").Do(func() {
 			mb.Close()
 			onRevert()
@@ -361,7 +363,12 @@ func showGitOriginal(text string, onCopy, onRevert func()) {
 		view.Bind("PgUp").Do(ed.MoveViewHalfBackward)
 		view.Bind("Alt+v").Do(ed.MoveViewHalfBackward)
 		view.Bind("Home").Do(ed.MoveCursorBeginningOfLine)
+		view.Bind("Ctrl+A").Do(ed.MoveCursorBeginningOfLogicalLine)
 		view.Bind("End").Do(ed.MoveCursorEndOfLine)
+		view.Bind("Ctrl+E").Do(ed.MoveCursorEndOfLogicalLine)
+		view.Bind("Esc", "<").Do(ed.MoveCursorBeginningOfFile)
+		view.Bind("Esc", ">").Do(ed.MoveCursorEndOfFile)
+		view.Bind("Alt+o").Do(ed.OpenURL)
 
 		// The keys of the viewer are found ahead of the editor, which would
 		// type what no key is bound to.
@@ -370,7 +377,7 @@ func showGitOriginal(text string, onCopy, onRevert func()) {
 			return "", keychord.DispatchExecuted
 		})
 	})
-	session.Usage = []string{"Git original", "w:copy", "r:revert", "q:close", "C-v/M-v:scroll"}
+	session.Usage = []string{"Git original", "w/M-w:copy", "r:revert", "Enter/C-g:close", "C-v/M-v:scroll", "M-o:open URL"}
 
 	mb.Start(session, nil)
 	mb.SetString(text)

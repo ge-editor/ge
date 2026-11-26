@@ -115,7 +115,7 @@ func executeExtendedCommand() {
 
 		// Delete removes the selected history item from the history while
 		// the popup lists it; otherwise it is the usual forward delete.
-		km.Bind("Delete").Do(func() {
+		deleteKey := func() {
 			if prompt.HistoryWalking() {
 				index, _ := pm.GetItem()
 				if text, ok := prompt.HistoryDelete(index); ok {
@@ -124,7 +124,9 @@ func executeExtendedCommand() {
 				return
 			}
 			miniEditor.DeleteRune()
-		})
+		}
+		km.Bind("Delete").Do(deleteKey)
+		km.Bind("Ctrl+D").Do(deleteKey)
 	})
 	mb.Start(mbSession, func(result keychord.KeyDispatchTransition) {
 		pm.SetItems(prompt.Update(input()))

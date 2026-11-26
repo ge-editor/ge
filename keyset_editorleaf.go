@@ -52,6 +52,9 @@ func KeysetEditorleaf(km *keychord.RootNode, editor *editorleaf.Editorleaf) {
 	km.Bind("Ctrl+S").Do(func() {
 		startSearch(editor)
 	})
+	km.Bind("Ctrl+R").Do(func() {
+		startSearch(editor)
+	})
 
 	km.Bind("Ctrl+X", "k").Do(func() {
 		// gecore.Echo.AddText("killBuffer buffer")
@@ -231,14 +234,19 @@ func KeysetEditorleaf(km *keychord.RootNode, editor *editorleaf.Editorleaf) {
 				}
 				mb.Editor().InsertTab()
 			})
-			km.Bind("Delete").Do(func() {
+			// Delete and Ctrl+D remove the selected mark; with no mark
+			// listed they delete a character of the filter as usual.
+			removeMark := func() {
 				mk := getMarkByMarksIndex()
 				if mk == nil {
+					mb.Editor().DeleteRune()
 					return
 				}
 				marks.Marks.Remove(mk)
 				updateItems()
-			})
+			}
+			km.Bind("Delete").Do(removeMark)
+			km.Bind("Ctrl+D").Do(removeMark)
 			km.Bind("Enter").Do(func() {
 				if applyScopeInput() {
 					return
@@ -491,99 +499,117 @@ func KeysetEditorleaf(km *keychord.RootNode, editor *editorleaf.Editorleaf) {
 
 		bindPmKeymap := func(km *keychord.RootNode, pm *manager.PopupmenuManagerStruct) {
 			// KeysetPopupmenuCommon(km, pm.Popupmenu())
-			km.Bind("Esc").Do(func() {
-				pm.Active(false)
-			})
-			km.Bind("Tab").Do(func() {
-				pm.Active(true)
-			})
-			km.Bind("Enter").Do(func() {
+			// acceptCandidate uses the selected item of the popupmenu: a directory is
+			// entered, a file is filled in. open: the file that is typed already is
+			// opened (Enter); Tab only completes.
+			acceptCandidate := func(open bool) {
+				path := ""
+				dir := ""
+
 				index, _ := pm.GetItem()
-				if index == -1 {
-					pm.Active(false)
+				base := items[index]
+
+				bytes, _, _ := mb.GetBytes()
+				current := string(bytes) // 入力途中の場合があるのでそのまま使用してはいけない
+				dir = filepath.Dir(current)
+				if dir == "." /* || dir == "" */ {
+					dir = ""
+					path = base
+				} else {
+					path = filepath.Join(dir, base)
 				}
 
-				if pm.IsActive() {
-					path := ""
-					dir := ""
-
-					index, _ := pm.GetItem()
-					base := items[index]
-
-					bytes, _, _ := mb.GetBytes()
-					current := string(bytes) // 入力途中の場合があるのでそのまま使用してはいけない
-					dir = filepath.Dir(current)
-					if dir == "." /* || dir == "" */ {
-						dir = ""
-						path = base
-					} else {
-						path = filepath.Join(dir, base)
-					}
-
-					info, err := os.Stat(expandTilde(path))
-					if errors.Is(err, os.ErrNotExist) {
-						path := filepath.Join(filepath.Dir(dir), base)
-						mb.SetString(path)
-					} else if err != nil {
-						gelog.Error(err.Error())
-						gecore.Echo.AddText(err.Error())
-					} else {
-						if info.IsDir() {
-							path := strings.TrimRight(path, SEP) + SEP
-							mb.SetString(path)
-							mb.Editor().MoveCursorEndOfLine()
-							updateBuffers(expandTilde(path))
-							updateItems("")
-						} else {
-							if path == current {
-								// The selected file is what is typed already
-								// (e.g. "Makefile" while "Makefile.ja_JP" is
-								// also listed): open it. Filling it in again
-								// changes nothing, so Enter would never open.
-								gecore.Echo.AddText("open:" + path)
-								editor.OpenFile(expandTilde(path))
-								close()
-								return
-							}
-							buffers = []utils.FileEvent{}
-							items = []string{}
-							updateItems("")
-							mb.SetString(path)
-						}
-					}
-					mb.Editor().MoveCursorEndOfLine()
+				info, err := os.Stat(expandTilde(path))
+				if errors.Is(err, os.ErrNotExist) {
+					path := filepath.Join(filepath.Dir(dir), base)
+					mb.SetString(path)
+				} else if err != nil {
+					gelog.Error(err.Error())
+					gecore.Echo.AddText(err.Error())
 				} else {
-					bytes, _, _ := mb.GetBytes()
-					path := string(bytes)
-
-					// FIX: "." はファイルとして開かず、"./" に展開して候補を出す
-					if path == "." {
-						path = "." + SEP
-					}
-
-					// "~" is the home directory; the minibuffer keeps what was typed.
-					info, err := os.Stat(expandTilde(path))
-					if errors.Is(err, os.ErrNotExist) {
-						gecore.Echo.AddText("New file: " + path)
-						editor.OpenFile(expandTilde(path))
-						close()
-						return
-					} else if err != nil {
-						gelog.Error(err.Error())
-						gecore.Echo.AddText(err.Error())
-						return
-					}
-					if info.IsDir() { // FIX: path != "." 条件を削除
+					if info.IsDir() {
 						path := strings.TrimRight(path, SEP) + SEP
 						mb.SetString(path)
 						mb.Editor().MoveCursorEndOfLine()
 						updateBuffers(expandTilde(path))
 						updateItems("")
 					} else {
-						gecore.Echo.AddText("open:" + path)
-						editor.OpenFile(expandTilde(path))
-						close()
+						if path == current {
+							if !open {
+								return // Tab only completes
+							}
+							// The selected file is what is typed already
+							// (e.g. "Makefile" while "Makefile.ja_JP" is
+							// also listed): open it. Filling it in again
+							// changes nothing, so Enter would never open.
+							gecore.Echo.AddText("open:" + path)
+							editor.OpenFile(expandTilde(path))
+							close()
+							return
+						}
+						buffers = []utils.FileEvent{}
+						items = []string{}
+						updateItems("")
+						mb.SetString(path)
 					}
+				}
+				mb.Editor().MoveCursorEndOfLine()
+			}
+
+			// openTyped opens the path as it is typed, whatever the popupmenu lists
+			// (a new file when it does not exist).
+			openTyped := func() {
+				bytes, _, _ := mb.GetBytes()
+				path := string(bytes)
+
+				// FIX: "." はファイルとして開かず、"./" に展開して候補を出す
+				if path == "." {
+					path = "." + SEP
+				}
+
+				// "~" is the home directory; the minibuffer keeps what was typed.
+				info, err := os.Stat(expandTilde(path))
+				if errors.Is(err, os.ErrNotExist) {
+					gecore.Echo.AddText("New file: " + path)
+					editor.OpenFile(expandTilde(path))
+					close()
+					return
+				} else if err != nil {
+					gelog.Error(err.Error())
+					gecore.Echo.AddText(err.Error())
+					return
+				}
+				if info.IsDir() { // FIX: path != "." 条件を削除
+					path := strings.TrimRight(path, SEP) + SEP
+					mb.SetString(path)
+					mb.Editor().MoveCursorEndOfLine()
+					updateBuffers(expandTilde(path))
+					updateItems("")
+				} else {
+					gecore.Echo.AddText("open:" + path)
+					editor.OpenFile(expandTilde(path))
+					close()
+				}
+			}
+
+			km.Bind("Enter").Do(func() {
+				index, _ := pm.GetItem()
+				if index == -1 {
+					pm.Active(false)
+				}
+				if pm.IsActive() {
+					acceptCandidate(true)
+				} else {
+					openTyped()
+				}
+			})
+			// Alt+Enter opens what is typed, even when a candidate is listed (a new
+			// "foo" while "foobar" exists).
+			km.Bind("Alt+Enter").Do(openTyped)
+			// Tab completes with the selected candidate.
+			km.Bind("Tab").Do(func() {
+				if index, _ := pm.GetItem(); index >= 0 && pm.IsActive() {
+					acceptCandidate(false)
 				}
 			})
 		}
@@ -603,8 +629,8 @@ func KeysetEditorleaf(km *keychord.RootNode, editor *editorleaf.Editorleaf) {
 				bindPmKeymap(km, pm)
 			})
 			// The list is rebuilt only when the text has changed. A key that
-			// leaves the text as it is (Esc to hide the popupmenu, Enter on
-			// the candidate that is typed already, cursor keys) must not
+			// leaves the text as it is (Enter on the candidate that is typed
+			// already, Tab on a file, cursor keys) must not
 			// bring the popupmenu back.
 			lastPath := ""
 			mb.Start(mbSession, func(result keychord.KeyDispatchTransition) {
@@ -697,7 +723,7 @@ func markListUsage() []string {
 	return []string{
 		"Mark",
 		"Up/Down:select", "Enter:open here", "Alt-Enter:open in its workspace",
-		"Delete:remove mark", "Tab:complete |scope",
+		"Delete/C-d:remove mark", "Tab:complete |scope",
 		"C-g:quit",
 	}
 }

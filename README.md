@@ -157,6 +157,18 @@ and `Alt+z` open an interactive shell in the directory of the current file.
 - Limited Org-mode support
 - Explorer leaf
 
+### Not Planned (Currently)
+
+The following features are not currently planned:
+
+- **Macro Language**
+  - Keyboard macro recording and playback are already supported.
+- **Plugin System**
+  - Custom functionality can be implemented directly in the `ge` package using `keyset_foo.go` files, including features that might otherwise be provided by a macro language or plugin system.
+- **Built-in Terminal**
+  - Can be implemented as an additional leaf.
+- **Code Folding**
+
 ## Installation
 
 Install the standard build:
@@ -552,6 +564,10 @@ github.com/gdamore/tcell/v3 v3.5.0
 ## Screenshot
 
 <img src="./docs/screenshot.jpg" width="600" alt="ge text editor screenshot">
+
+## Acknowledgements
+
+ge was originally inspired by [godit](https://github.com/nsf/godit) .
 
 ## License
 

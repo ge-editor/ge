@@ -32,8 +32,8 @@ func init() {
 //
 // Keys: C-n / Down, C-p / Up, Home, End, Enter (switch),
 // Insert (create a RootTree in the selected workspace),
-// Delete (delete the selected RootTree, after a y/n confirmation).
-// Delete therefore no longer deletes a character of the filter text.
+// Delete or Ctrl+D (delete the selected RootTree, after a y/n confirmation;
+// with nothing listed they delete a character of the filter text).
 func switchWorkspaceMenu() {
 	mb := editorleaf.MinibufferManager()
 	if mb.IsActive() {
@@ -97,9 +97,12 @@ func switchWorkspaceMenu() {
 			closeMenu()
 			newRootTreePrompt(w)
 		})
-		km.Bind("Delete").Do(func() {
+		// Delete and Ctrl+D delete the selected RootTree; with nothing listed
+		// they delete a character of the filter as usual.
+		deleteRootTree := func() {
 			i, _ := p.GetItem()
 			if i < 0 || i >= len(shown) {
+				mb.Editor().DeleteRune()
 				return
 			}
 			entry := shown[i]
@@ -109,7 +112,9 @@ func switchWorkspaceMenu() {
 			}
 			closeMenu()
 			confirmDeleteRootTree(entry)
-		})
+		}
+		km.Bind("Delete").Do(deleteRootTree)
+		km.Bind("Ctrl+D").Do(deleteRootTree)
 		km.Bind("Enter").Do(func() {
 			i, _ := p.GetItem()
 			if i < 0 || i >= len(shown) {
@@ -147,7 +152,7 @@ func workspaceMenuUsage() []string {
 	return []string{
 		"Workspace",
 		"Up/Down:select", "Enter:switch",
-		"Insert:new RootTree", "Delete:delete RootTree",
+		"Insert:new RootTree", "Delete/C-d:delete RootTree",
 		"Alt-Insert:new workspace", "Alt-Delete:delete workspace",
 		"C-g:quit",
 	}

@@ -84,6 +84,9 @@ func (m *multiCursorMode) bindFinishedKeys() {
 	// Editing: the commands of the editor.
 	m.root.Bind("Enter").Do(edit(ed.Autoindent))
 	m.root.Bind("Backspace").Do(edit(ed.DeleteRuneBackward))
+	m.root.Bind("Ctrl+H").Do(edit(ed.DeleteRuneBackward))
+	m.root.Bind("Ctrl+J").Do(edit(func() { ed.InsertRune('\n') }))
+	m.root.Bind("Ctrl+U").Do(edit(ed.BackwardKillLine))
 	m.root.Bind("Delete").Do(edit(ed.DeleteRune))
 	m.root.Bind("Ctrl+D").Do(edit(ed.DeleteRune))
 	m.root.Bind("Ctrl+K").Do(edit(ed.KillLine))
