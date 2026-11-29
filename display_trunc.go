@@ -10,7 +10,8 @@ import (
 	"github.com/ge-editor/utils"
 )
 
-// Helpers for the one-line items of the list popups (Mark list, recent-open).
+// Helpers for the one-line items of the list popups (Mark list, recent-open,
+// buffer list, workspace switch menu).
 // Widths are screen cells (utils.RuneWidth), so Japanese text counts as two.
 
 func textWidth(s string) int { return utils.WidthOnScreen([]byte(s)) }
@@ -93,20 +94,59 @@ func displayDir(dir, home string) string {
 // the names in one column. A long name is cut at its end, a long directory at
 // its beginning (the end of a path is what tells).
 func recentLines(paths []string, width int) []string {
+	names := make([]string, len(paths))
+	dirs := make([]string, len(paths))
+	for i, p := range paths {
+		names[i] = filepath.Base(p)
+		dirs[i] = filepath.Dir(p)
+	}
+	return nameDirLines(names, dirs, width)
+}
+
+// nameDirLines formats rows as "name  directory" with the names in one
+// column; it is the layout shared by recent-open and the buffer list
+// (C-x C-b). names[i] and dirs[i] are the two parts of row i. A row whose
+// directory is empty (a buffer that has no file) is just its name.
+func nameDirLines(names, dirs []string, width int) []string {
 	const maxName = 32
 	home, _ := os.UserHomeDir()
 
-	names := make([]string, len(paths))
+	cut := make([]string, len(names))
 	nameW := 0
-	for i, p := range paths {
-		names[i] = truncRight(filepath.Base(p), maxName)
-		nameW = max(nameW, textWidth(names[i]))
+	for i, n := range names {
+		cut[i] = truncRight(n, maxName)
+		nameW = max(nameW, textWidth(cut[i]))
 	}
 	dirW := max(width-nameW-2, 10)
 
-	lines := make([]string, len(paths))
-	for i, p := range paths {
-		lines[i] = padRight(names[i], nameW) + "  " + truncLeft(displayDir(filepath.Dir(p), home), dirW)
+	lines := make([]string, len(names))
+	for i := range names {
+		if dirs[i] == "" {
+			lines[i] = cut[i]
+			continue
+		}
+		lines[i] = padRight(cut[i], nameW) + "  " + truncLeft(displayDir(dirs[i], home), dirW)
+	}
+	return lines
+}
+
+// workspaceLines formats the rows of the workspace switch menu (C-x p) as
+// "workspace  root tree": no title, no numbers and no separator, the two
+// columns aligned by their width on the screen.
+func workspaceLines(workspaces, rootTrees []string, width int) []string {
+	const maxName = 32
+
+	cut := make([]string, len(workspaces))
+	w1 := 0
+	for i, w := range workspaces {
+		cut[i] = truncRight(w, maxName)
+		w1 = max(w1, textWidth(cut[i]))
+	}
+	w2 := max(width-w1-2, 10)
+
+	lines := make([]string, len(workspaces))
+	for i := range workspaces {
+		lines[i] = padRight(cut[i], w1) + "  " + truncRight(rootTrees[i], w2)
 	}
 	return lines
 }

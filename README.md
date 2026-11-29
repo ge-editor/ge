@@ -55,9 +55,10 @@ The diagram illustrates the concepts; Explorer is currently in implementation te
 - Undo and redo
 - Syntax highlighting:
   - Go
+  - JavaScript (`.js`, `.mjs`, `.cjs`, `.jsx`)
   - Markdown (without inline elements)
 - Search prompt with interactive searching
-- Find file starts in the current directory, displays the home directory as `~`, and expands `~` and `~user` when opening files
+- Find file starts in the directory most recently used by that workspace, displays the home directory as `~`, and expands `~` and `~user` when opening files
 - Match brackets, toggle comments on the marked region, and open URLs from the editor
 - Case selection can be deleted while keeping the selected text in the kill buffer
 - Extended commands, including shell-command integration
@@ -89,7 +90,12 @@ The diagram illustrates the concepts; Explorer is currently in implementation te
 
 LSP features are available when the active language mode provides a language
 server and its executable is installed. Go mode uses `gopls`; install it and
-make sure it is on `PATH` to use these features for Go files. Servers are
+make sure it is on `PATH` to use these features for Go files. JavaScript mode
+uses `typescript-language-server` (with `typescript`); `ESC-x
+javascript-install-tools` installs both with npm. A JavaScript project root is
+found by `tsconfig.json`, `jsconfig.json` or `package.json` (as well as
+`go.mod` and `.git`). JavaScript is not formatted before saving; format with
+the language server (`lsp-format`). Servers are
 managed per workspace and project root, and are shut down when the workspace
 closes or ge exits.
 
@@ -120,6 +126,11 @@ and `Alt+z` open an interactive shell in the directory of the current file.
 
 ### Recent Work
 
+- Add JavaScript syntax highlighting and Language Server Protocol support through `typescript-language-server`, including a command to install its tools.
+- Make buffer closing workspace-specific: other workspaces that show the same buffer keep it, and each workspace returns to its own previous buffer or an unnamed buffer.
+- Start Find file in the directory last opened through Find file in that workspace; show file names with their directories in the buffer list.
+- Simplify the workspace switch menu to aligned workspace and RootTree names.
+- Add `--exe-name` to choose the name used for settings, state, and log files.
 - Add Language Server Protocol support (hover, go to definition, completion, references, rename, symbols, formatting, code actions, diagnostics), starting with `gopls` for Go.
 - Rework search into a multi-line form with Replace, Match Case, Whole word, and Regex options. Results follow edits, stay after the search ends, and replace-all is a single undo step.
 - Add multiple cursors (`ESC-x multiple-cursors`).
@@ -180,7 +191,7 @@ go install github.com/ge-editor/ge@latest
 To enable Tree-sitter syntax highlighting (C runtime):
 
 ```bash
-go install -tags="cts,cgo,hunspell" github.com/ge-editor/ge@latest
+CGO_ENABLED=1 go install -tags="cts,cgo,hunspell" github.com/ge-editor/ge@latest
 ```
 
 With the `git` build tag, the lines that changed since the last git commit are marked in the line number area (see [Changes since the last commit](#changes-since-the-last-commit)). It runs `git`. With `make`, `git` is in the default `TAG`; remove it to build without: `make TAG="cts cgo hunspell debug"`. With `go install`: `-tags="cts,cgo,hunspell,git"`.
@@ -233,6 +244,18 @@ ge +12:4 main.go
 cat notes.txt | ge +8
 ge +20 -
 ```
+
+## Settings and state directories
+
+The state (marks, cursor positions, the default workspace, ...) and the spell dictionaries are kept in directories named after the executable file: `~/.local/state/ge/` on Linux for `ge`. Another name gives another set of them, so a copy or a link of the binary called `ge2` does not share them. `--exe-name` gives the name without renaming the file:
+
+```bash
+ge --exe-name work               # ~/.local/state/work/, the log work.log next to the binary
+ge --exe-name=work main.go
+```
+
+- The name takes the place of the executable file name without its extension; it is converted to lower case. It must not be empty or have a path separator.
+- The option is read on its own, wherever it is on the command line. `ge --exe-name work --work x.ge-workspace` works as well.
 
 ## Workspaces and Layouts
 
@@ -315,6 +338,7 @@ Use `ESC-x` to run an extended command. Type a command name and press Enter; com
 | `multiple-cursors` | Define multiple cursors (see "Multiple cursors"). |
 | `select-leaf` | Show the selected leaf type (for example the Explorer) in the current pane. |
 | `go-install-tools` | In Go buffers: install or update gopls, dlv, staticcheck, gotests, impl, and goplay in the terminal. |
+| `javascript-install-tools` | In JavaScript buffers: install or update typescript and typescript-language-server with `npm install -g` in the terminal. |
 | `! COMMAND` | Run a shell command and insert its standard output at the cursor. |
 | `\| COMMAND` | Send the region between the mark and cursor to a shell command and replace the region with its standard output. |
 
@@ -331,13 +355,16 @@ For example, select a region by setting the mark with `C-space` and moving the c
 | `C-x C-s` | Save file (may prompt) |
 | `C-x C-w` | Save file as (prompt) |
 | `C-x C-f` | Open file |
-| `C-x p` | Switch workspace / RootTree |
+| `C-x p` | Switch workspace / RootTree (workspace and RootTree names appear in aligned columns) |
 | `M-g` (`Alt+g`) | Go to line (prompt) |
 | `C-/` | Undo |
 | `C-x /` | Enter redo mode; press `/` to repeat redo, `C-g` to exit |
 
-Find file (`C-x C-f`) starts with the current directory and a trailing
-separator, so the next text narrows entries in that directory. The home
+Find file (`C-x C-f`) starts with the directory of the last file opened through
+Find file in the current workspace. Before one is opened, it uses the active
+file directory, then the workspace’s first directory, then the current working
+directory. The starting path ends with a separator, so the next text narrows
+entries in that directory. The home
 directory is displayed as `~`; `~user` names another user's home directory.
 Prefix a tilde with a backslash (for example `\~notes`) to open a name that
 literally starts with `~`. Completion includes hidden entries when typing `.`
@@ -362,8 +389,8 @@ or `..`.
 | `[F3]` | Complete the identifier at the cursor using the language server |
 | `[F5]`, `Alt+z` | Open an interactive shell in the current file's directory |
 | `C-x C-o` | Switch view: press the label shown on a view to select it (`h`, `v`, `k` also work); `C-g` quits |
-| `C-x C-b` | Switch buffer in the active view (prompt). The buffers are listed most recently used first |
-| `C-x k` | Kill buffer in the active view. The view shows the most recently used buffer |
+| `C-x C-b` | Switch buffer in the active view (prompt). The buffers are listed most recently used first, with each file name and its directory |
+| `C-x k` | Close the buffer in this workspace; panes here return to their previous buffers, while other workspaces keep showing it |
 
 ### Workspace / RootTree switch menu
 
@@ -470,7 +497,7 @@ The history is kept for the next time (`search_history.json` in the state direct
 
 | Key | Function |
 |---|---|
-| `M-p` (`Alt+p`) | Quick open: type to narrow a list of the open files, the 32 most recently opened files and the files under the directories of the workspace, and press Enter to open one in the current pane. Start the input with `@` to list the definitions (symbols from the language server) of the current file and of the open files of the same file type, and press Enter to move to one; a mark is left where the cursor was |
+| `M-p` (`Alt+p`) | Quick open: type to narrow a list of the files under the directories of the workspace and the open files outside of them (the recently opened files are not listed: see `recent-open`), and press Enter to open one in the current pane. The text after the last `/` is the file name, the text before it the directory just above the file: `ge/main.go` is `main.go` in a directory `ge`, and a directory called exactly `ge` comes before one that only contains it (`gecore`). The input matches the file name, a part of it, or the starts of its words (`mf` for `mark_format.go`, `mw` for `MainWindow.go`); characters that are only scattered in the name do not match (`main` does not match `excommand_codeaction.go`). Start the input with `@` to list the definitions (symbols from the language server) of the current file and of the open files of the same file type, and press Enter to move to one; a mark is left where the cursor was |
 | `C-x =` | Show information about the character under the cursor |
 | `C-x I` | Insert date |
 | `C-z` | Suspend |

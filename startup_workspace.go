@@ -125,6 +125,10 @@ func restoreWorkspaces(initial *workspace.Workspace) {
 	}
 
 	openCommandLineFile()
+
+	// The "unnamed" buffer that the start up made (when no file was given) is
+	// not shown by the restored layouts: do not keep it.
+	editorleaf.ReleaseUnusedUnnamed()
 }
 
 // openCommandLineFile shows the first file given on the command line in the
