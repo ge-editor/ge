@@ -25,10 +25,12 @@ func init() {
 
 // Switch menu:
 //
-// \tWorkspace | RootTree
-// \tge        | main
-// \tgecore    | main
+// \tge      main
+// \tgecore  main
 // \tFilter:
+//
+// (workspace name and RootTree name in aligned columns; no title row,
+// no numbers, no separator)
 //
 // Keys: C-n / Down, C-p / Up, Home, End, Enter (switch),
 // Insert (create a RootTree in the selected workspace),
@@ -130,7 +132,6 @@ func switchWorkspaceMenu() {
 
 	// bindPmKeymap is bound in the minibuffer keymap below.
 	pmSession := popupmenu.NewSession([]string{}, nil)
-	pmSession.Popupmenu.SetColumnTitle("Workspace | RootTree")
 	pm.Start(pmSession)
 
 	mbSession := editorleaf.NewSession("Filter: ", func(km *keychord.RootNode, miniEditor *editorleaf.Editorleaf) {
@@ -255,7 +256,6 @@ func deleteRootTree(entry workspace.Entry) {
 }
 
 // workspaceMenuItems returns popup rows and the entries they represent.
-// PopupmenuStruct draws the column header separately so it stays visible while scrolling.
 func workspaceMenuItems(filter string) ([]string, []workspace.Entry) {
 	all := workspace.Entries()
 	entries := make([]workspace.Entry, 0, len(all))
@@ -266,23 +266,13 @@ func workspaceMenuItems(filter string) ([]string, []workspace.Entry) {
 		}
 		entries = append(entries, e)
 	}
-	width := func(s string) int { return utils.WidthOnScreen([]byte(s)) }
-	pad := func(s string, w int) string {
-		return s + strings.Repeat(" ", max(0, w-width(s)))
-	}
-
-	w1, w2 := 0, 0
-	for _, e := range entries {
-		w1 = max(w1, width(e.Workspace.Name))
-		w2 = max(w2, width(e.RootTree.Name))
-	}
-	numW := len(fmt.Sprint(len(entries))) + 2 // "N. "
-
-	items := make([]string, 0, len(entries))
+	workspaces := make([]string, len(entries))
+	rootTrees := make([]string, len(entries))
 	for i, e := range entries {
-		label := pad(fmt.Sprintf("%d.", i+1), numW-1) + " "
-		items = append(items, label+pad(e.Workspace.Name, w1)+" | "+e.RootTree.Name)
+		workspaces[i] = e.Workspace.Name
+		rootTrees[i] = e.RootTree.Name
 	}
+	items := workspaceLines(workspaces, rootTrees, popupTextWidth())
 	return items, entries
 }
 

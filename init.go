@@ -12,11 +12,15 @@ import (
 	"github.com/ge-editor/gecore/tree"
 	"github.com/ge-editor/gelog"
 	"github.com/ge-editor/language/mode"
+	"github.com/ge-editor/utils"
 )
 
 func init() {
 	path, _ := os.Executable()
 	base := filepath.Base(path)
+	if name := utils.ExecutableNameOverride(); name != "" {
+		base = name // --exe-name: a log of its own
+	}
 	gelog.InitLogger(filepath.Join(filepath.Dir(path), base+".log"), 1)
 
 	// ----------------------------------
@@ -27,6 +31,7 @@ func init() {
 	lang.Modes.Register(mode.NewFundamental())
 	// Register lang Mode
 	lang.Modes.Register(mode.NewGoMode())
+	lang.Modes.Register(mode.NewJavaScriptMode())
 	lang.Modes.Register(mode.NewMarkdownMode())
 	lang.Modes.Register(mode.NewOrgMode())
 

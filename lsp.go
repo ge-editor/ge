@@ -167,8 +167,9 @@ func lspOpen(ws *workspace.Workspace, eb *editbuffer.EditBuffer) {
 }
 
 // lspProjectMarkers mark the root of a project: a language server such as
-// gopls expects to be started in a directory that has one.
-var lspProjectMarkers = []string{"go.work", "go.mod", ".git"}
+// gopls expects to be started in a directory that has one. tsconfig.json,
+// jsconfig.json and package.json are the markers of a JavaScript project.
+var lspProjectMarkers = []string{"go.work", "go.mod", "tsconfig.json", "jsconfig.json", "package.json", ".git"}
 
 // lspRootFor returns the directory in which the language server for path is
 // started. It never fails: a file always has some directory.
@@ -297,7 +298,7 @@ func lspOnDiagnostics(buf lsp.Buffer, u lsp.DiagnosticsUpdate) {
 
 // ---- hover and definition ----
 
-var errNoLanguageServer = errors.New("no language server for this buffer")
+var errNoLanguageServer = errors.New("No language server for this buffer")
 
 // lspService implements editorleaf.LanguageService with the Managers.
 type lspService struct{}

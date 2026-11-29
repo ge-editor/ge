@@ -315,16 +315,23 @@ func KeysetEditorleaf(km *keychord.RootNode, editor *editorleaf.Editorleaf) {
 		updateItems := func(filter string) []string {
 			// buffers = editor.GetBuffers() // All
 			buffers = editor.GetBuffersFilterByCharacters(filter)
-			items := []string{}
-			for _, buff := range *buffers {
-				items = append(items, buff.EditBuffer.GetBase())
-			}
-			if len(items) == 1 {
+			if len(*buffers) == 1 {
 				if utils.IsSameFile((*buffers)[0].GetPath(), filter) {
-					items = []string{}
+					return []string{}
 				}
 			}
-			return items
+			// Same layout as recent-open: "file name  directory".
+			names := make([]string, 0, len(*buffers))
+			dirs := make([]string, 0, len(*buffers))
+			for _, buff := range *buffers {
+				names = append(names, buff.EditBuffer.GetBase())
+				dir := ""
+				if path := buff.EditBuffer.GetPath(); path != "" {
+					dir = filepath.Dir(path)
+				}
+				dirs = append(dirs, dir)
+			}
+			return nameDirLines(names, dirs, popupTextWidth())
 		}
 
 		bindPmKeymap := func(km *keychord.RootNode, pm *manager.PopupmenuManagerStruct) {
@@ -468,6 +475,16 @@ func KeysetEditorleaf(km *keychord.RootNode, editor *editorleaf.Editorleaf) {
 			pm.Close()
 		}
 
+		// openFile opens the path as it is typed. When the file is opened (a
+		// new file is too), its directory is where the next Find file of this
+		// workspace starts; C-g does not get here.
+		openFile := func(path string) {
+			fsPath := expandTilde(path)
+			if _, err := editor.OpenFile(fsPath); err == nil {
+				rememberFindFileDir(fsPath)
+			}
+		}
+
 		updateItems := func(filter string) {
 			items = []string{}
 
@@ -543,7 +560,7 @@ func KeysetEditorleaf(km *keychord.RootNode, editor *editorleaf.Editorleaf) {
 							// also listed): open it. Filling it in again
 							// changes nothing, so Enter would never open.
 							gecore.Echo.AddText("open:" + path)
-							editor.OpenFile(expandTilde(path))
+							openFile(path)
 							close()
 							return
 						}
@@ -571,7 +588,7 @@ func KeysetEditorleaf(km *keychord.RootNode, editor *editorleaf.Editorleaf) {
 				info, err := os.Stat(expandTilde(path))
 				if errors.Is(err, os.ErrNotExist) {
 					gecore.Echo.AddText("New file: " + path)
-					editor.OpenFile(expandTilde(path))
+					openFile(path)
 					close()
 					return
 				} else if err != nil {
@@ -587,7 +604,7 @@ func KeysetEditorleaf(km *keychord.RootNode, editor *editorleaf.Editorleaf) {
 					updateItems("")
 				} else {
 					gecore.Echo.AddText("open:" + path)
-					editor.OpenFile(expandTilde(path))
+					openFile(path)
 					close()
 				}
 			}
@@ -698,13 +715,14 @@ func KeysetEditorleaf(km *keychord.RootNode, editor *editorleaf.Editorleaf) {
 					updateItems(filepath.Base(fsPath))
 				}
 			})
-			// 初期値: カレントディレクトリー (home は "~") と区切り文字 ("~/ge/")。
+			// 初期値: 開始ディレクトリー (home は "~") と区切り文字 ("~/ge/")。
+			// 開始ディレクトリーは、このワークスペースで最後に C-x C-f で開いた
+			// ファイルのディレクトリー、なければ編集中のファイルのディレクトリー
+			// (ディスク上にあるとき)、なければワークスペースの先頭のディレクトリー、
+			// なければ cwd (findFileStartDir)。
 			// 入力した名前はその下の名前になる。相対パスの扱いは今までと同じ。
-			initialString := ""
-			if cwd, err := os.Getwd(); err == nil {
-				home, _ := userHomeDir()
-				initialString = findFileInitial(cwd, home)
-			}
+			home, _ := userHomeDir()
+			initialString := findFileInitial(currentFindFileStartDir(editor.GetPath()), home)
 			lastPath = initialString
 			mb.SetString(initialString)
 			mb.Editor().MoveCursorEndOfLine()

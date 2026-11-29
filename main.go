@@ -35,7 +35,7 @@ var (
 )
 
 func ver() string {
-	v := "ge v0.1.23-dev"
+	v := "ge v0.1.24-dev"
 	w := ""
 	if buildTime != "" {
 		w = fmt.Sprintf(" - build %s", buildTime)
@@ -291,7 +291,7 @@ func event(tev tcell.Event) {
 		}
 		if marker, ok := ev.Data().(string); ok && marker == "ge-syntax-update" {
 			// gelog.Debug("ge-syntax-update")
-			gecore.Echo.AddText("ge-syntax-update")
+			// gecore.Echo.AddText("ge-syntax-update")
 			return
 		}
 

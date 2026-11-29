@@ -164,23 +164,15 @@ func resolveRemoteTarget(req remote.Request, create bool) (remoteTarget, *remote
 	w := workspace.Current()
 	createdWorkspace := false
 	if req.Work != "" {
-		w = workspace.Find(req.Work)
-		if w == nil {
-			if !create {
-				return fail(remote.ExitWorkspaceNotFound, "workspace %q not found", req.Work)
-			}
-			if err := workspace.ValidateName("workspace", req.Work); err != nil {
-				return fail(remote.ExitInvalidArgument, "%v", err)
-			}
-			dir := req.Cwd
-			if dir == "" {
-				dir, _ = os.Getwd()
-			}
-			nw, err := workspace.New(req.Work, []string{dir})
-			if err != nil {
-				return fail(remote.ExitOperationFailed, "%v", err)
-			}
-			w, createdWorkspace = nw, true
+		// A name or the file of a workspace; a workspace that is not open
+		// is loaded from its file when it has one (resolveRemoteWorkspace).
+		var (
+			code remote.ExitCode
+			err  error
+		)
+		w, createdWorkspace, code, err = resolveRemoteWorkspace(req.Work, req.Cwd, create)
+		if err != nil {
+			return fail(code, "%v", err)
 		}
 	}
 	if w == nil {

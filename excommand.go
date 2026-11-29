@@ -8,6 +8,7 @@ import (
 	"github.com/ge-editor/editorleaf"
 	"github.com/ge-editor/gecore/excommand"
 	"github.com/ge-editor/gecore/killbuffer"
+	"github.com/ge-editor/gecore/screen"
 	"github.com/ge-editor/gecore/state"
 	"github.com/ge-editor/utils"
 )
@@ -15,15 +16,13 @@ import (
 // Implements
 
 type Command struct {
-	CommandName string
-	// CommandAliases     []string
+	CommandName        string
 	CommandDescription string
 	Run                func(ctx context.Context, args []string) (handled bool, err error)
 }
 
 func (c *Command) Name() string { return c.CommandName }
 
-// func (c *Command) Aliases() []string   { return c.CommandAliases }
 func (c *Command) Description() string { return c.CommandDescription }
 
 func (c *Command) Execute(ctx context.Context, args []string) (bool, error) {
@@ -40,6 +39,9 @@ func init() {
 		CommandDescription: "Set editor information in kill-buffer.",
 		Run: func(ctx context.Context, args []string) (bool, error) {
 			s := fmt.Sprintf("%s\n\nExecutable Base Name: %q\n\nProcess ID: %d\n\n", ver(), utils.GetExecutableBaseName(), os.Getpid())
+
+			size := screen.Get().Rect
+			s += fmt.Sprintf("Screen Size: width: %d, height: %d\n\n", size.Width, size.Height)
 
 			cwd, err := os.Getwd()
 			if err != nil {
