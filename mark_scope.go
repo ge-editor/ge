@@ -4,12 +4,17 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/ge-editor/editorleaf"
+	"github.com/ge-editor/gecore"
 	"github.com/ge-editor/gecore/pathscope"
+	"github.com/ge-editor/gecore/workspace"
+	"github.com/ge-editor/theme"
 )
 
-// Mark mode and the PathScope.
+// The lists with a PathScope (the Mark list, recent-open) and their filter
+// input.
 //
-// The text typed in the filter input of the Mark mode is one of:
+// The text typed in the filter input of such a list is one of:
 //
 //	|name    a scope command: "|all", "|workspaces", "|current" (Enter applies
 //	         it; the name may be shortened to "|a", "|w", "|c")
@@ -71,4 +76,89 @@ func markScopeStatus(kind pathscope.Kind, inScope, total int, typingCommand bool
 		s += "  " + markScopeCandidates()
 	}
 	return s
+}
+
+// listScope is the PathScope of one list shown in the minibuffer (the Mark
+// list, recent-open): what the filter input does with a scope command, Tab
+// and the state in the echo line. It starts from the setting of the current
+// workspace for its feature, is changed by a scope command, and is dropped
+// with the list: it never writes back to the workspace.
+type listScope struct {
+	session *pathscope.Session
+	mb      *editorleaf.MinibufferManagerStruct
+	notice  string // the error of a scope command, shown once in the echo line
+}
+
+func newListScope(f pathscope.Feature, mb *editorleaf.MinibufferManagerStruct) *listScope {
+	s := &listScope{mb: mb}
+	if w := workspace.Current(); w != nil {
+		s.session = w.NewSession(f)
+	} else {
+		s.session = pathscope.NewSession(pathscope.All, nil)
+	}
+	return s
+}
+
+// Matcher tells which entries are in the scope now.
+func (s *listScope) Matcher() *pathscope.Matcher { return s.session.Matcher() }
+
+// input returns the text filter of the filter input, and whether a scope
+// command is being typed (then there is no text filter).
+func (s *listScope) input() (filter string, typingCommand bool) {
+	bytes, _, _ := s.mb.GetBytes()
+	filter, _, typingCommand = parseMarkInput(string(bytes))
+	return filter, typingCommand
+}
+
+// showStatus shows the state of the list in the echo line (see
+// markScopeStatus), and the error of the last scope command once. The echo
+// text is cleared when it is drawn, so this runs at every update; not once
+// the list is closed (the update also runs after the key that closed it).
+func (s *listScope) showStatus(inScope, total int, typingCommand bool) {
+	if !s.mb.IsActive() {
+		return
+	}
+	gecore.Echo.SetText(markScopeStatus(s.session.Kind(), inScope, total, typingCommand))
+	if s.notice != "" {
+		gecore.Echo.AddText("⚠" + s.notice).WithStyle(theme.ColorEchoRed)
+		s.notice = ""
+	}
+}
+
+// apply runs the filter input as a scope command when it is one, and reports
+// whether it was: then Enter must not open the selected entry. A command that
+// changes the scope clears the input (the text filter starts again from
+// empty); a wrong one leaves it as typed and shows the error. The list is
+// rebuilt by the update that runs after every key.
+func (s *listScope) apply() bool {
+	bytes, _, _ := s.mb.GetBytes()
+	_, name, isCommand := parseMarkInput(string(bytes))
+	if !isCommand {
+		return false
+	}
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return true // "|" alone only shows the candidates in the echo line
+	}
+	kind, err := pathscope.ParseKind(name)
+	if err != nil {
+		s.notice = err.Error()
+		return true
+	}
+	s.session.Set(kind)
+	s.mb.SetStringAtEnd("")
+	return true
+}
+
+// tab completes a scope command, and reports whether Tab was used by it
+// (completed, or typed inside a scope command, where no tab character goes).
+// Otherwise the caller inserts the tab as usual.
+func (s *listScope) tab() bool {
+	bytes, _, _ := s.mb.GetBytes()
+	if completed, ok := completeMarkScopeInput(string(bytes)); ok {
+		s.mb.SetStringAtEnd(completed)
+		return true
+	}
+	_, _, typingCommand := parseMarkInput(string(bytes))
+	return typingCommand
 }

@@ -122,10 +122,33 @@ The editor also binds `F1` to the hover viewer, `F2` to rename the symbol
 (after checking that rename is available), and `F3` to LSP completion. `F5`
 and `Alt+z` open an interactive shell in the directory of the current file.
 
+Completion also starts by itself when a trigger character of the language
+server (for example `.` with gopls) is typed. The candidates are listed at the
+cursor (below it, or above it near the bottom of the screen; at most 10 rows,
+the rest scrolls), and the minibuffer shows the filter and the documentation of
+the selected candidate:
+
+| Key | Function |
+|---|---|
+| `Up` / `Down` / `C-p` / `C-n` | Select a candidate (`PgUp` / `PgDn`, `Home` / `End` too). |
+| `Enter` | Apply the selected candidate. |
+| `Tab` | Move between the filter and the documentation (scroll it with the cursor keys). |
+| `Esc` | Close the documentation (`Tab` opens it again). |
+| `C-g` | Cancel the completion. |
+
+What is typed into the filter is not lost: when the completion is cancelled,
+it goes into the buffer. A character that cannot be part of an identifier (for
+example `(`) ends the completion and is typed into the buffer after it, and an
+automatic completion ends when no candidate matches the filter.
+
 ## Project Status
 
 ### Recent Work
 
+- Add automatic language-server completion with a filterable candidate list and inline documentation.
+- Add Explorer file creation, trash-aware deletion, and copying of selected paths; add file-name matching to the Explorer search.
+- Add workspace and RootTree creation/deletion from the switch menu, with confirmation for destructive actions.
+- Improve workspace startup from a directory by offering its saved workspace file, and keep directory workspaces separate from the default workspace.
 - Add JavaScript syntax highlighting and Language Server Protocol support through `typescript-language-server`, including a command to install its tools.
 - Make buffer closing workspace-specific: other workspaces that show the same buffer keep it, and each workspace returns to its own previous buffer or an unnamed buffer.
 - Start Find file in the directory last opened through Find file in that workspace; show file names with their directories in the buffer list.
@@ -134,7 +157,7 @@ and `Alt+z` open an interactive shell in the directory of the current file.
 - Add Language Server Protocol support (hover, go to definition, completion, references, rename, symbols, formatting, code actions, diagnostics), starting with `gopls` for Go.
 - Rework search into a multi-line form with Replace, Match Case, Whole word, and Regex options. Results follow edits, stay after the search ends, and replace-all is a single undo step.
 - Add multiple cursors (`ESC-x multiple-cursors`).
-- Add a PathScope (`all`, `workspaces`, `current`) to limit the Mark list and the recent-file list, with `workspace-set-scope` to save it per workspace.
+- Add a PathScope (`all`, `workspaces`, `current`) to limit the Mark list, the recent-file list and the explorer's file list and search, with `workspace-set-scope` to save it per workspace.
 - Add `recent-open` to reopen recently opened files.
 - Detect files changed on disk by other programs, with `reload-file` and a confirmation before overwriting.
 - Show the cursor row, marks, and trailing whitespace with background colors instead of an underline. Show the state and keys of a mode in the echo line.
@@ -264,6 +287,7 @@ A Workspace and the layout of each of its RootTrees can be saved in a workspace 
 ```bash
 ge --work project.ge-workspace   # Load a workspace file (repeatable)
 ge --default-work                # Restore the default workspace
+ge DIR                           # Load DIR/<dirname>.ge-workspace after a y/n, if it exists
 ```
 
 ### Workspace files
@@ -271,6 +295,7 @@ ge --default-work                # Restore the default workspace
 - `--work FILE` (or `--work=FILE`) loads `FILE`. With several `--work` options, the first one is displayed.
 - Every workspace is saved automatically: ge checks them every 5 seconds, writes only files for workspaces that changed, and saves once more when quitting. A workspace loaded with `--work` is saved back to its file.
 - The default workspace is saved to `default.ge-workspace` in the state directory (`~/.local/state/ge/` on Linux, next to `marks.json`). Without `--default-work`, the saved file is not read, but a normal start still replaces it, so `--default-work` restores the last session.
+- `ge DIR` (a directory argument, without `--work` and `--default-work`): if `DIR/<dirname>.ge-workspace` exists (for `ge .` in `~/go/hyo`, `hyo.ge-workspace`), ge asks `[y/n]` whether to load it. Without the file, or after `n`, the workspace is named after the directory (`hyo.main`) as before, but it is not the default workspace: `default.ge-workspace` is left alone, and its file is undecided like that of a workspace created in the switch menu (see below). `ge` and `ge FILE` still use the default workspace.
 - A workspace created in the switch menu has no file yet. It is saved to `workspaces/<name>.ge-workspace` in the state directory (the name is URL-escaped). When quitting, ge asks for the file of every workspace whose file was not chosen, like `C-x C-w` does for a buffer; empty input keeps the state-directory file. `.ge-workspace` is appended when the name does not end with it, including for `--work`.
 
 ### Names
@@ -323,6 +348,8 @@ The Mark list can be limited to a scope. A mark is in a scope when the workspace
 | `all` | every mark (the default) |
 | `workspaces` | marks of the open workspaces, except the default one |
 | `current` | marks of the current workspace |
+
+A workspace without directories (ge started as `ge file.go`, without a directory) has the working directory of ge as its directory in a scope. `recent-open` (feature `recent`) works the same way, by the directory of the file. The explorer's file list (`files`) and search (`search`) list or search the directories of the scope; there `all` is every open workspace, the default one included (see `explorerleaf/README.md`).
 
 The echo line shows the state while the list is open, for example `scope: current  12/48` (12 marks are in the scope, 48 marks exist). Change the scope for this list only by typing it in the filter input and pressing Enter: `|all`, `|workspaces` or `|current` (`|a`, `|w` and `|c` also work, and Tab completes). The filter text is cleared by the command. To filter by text that starts with `|`, write `\|` first. The change ends when the list closes. To keep a scope, set it with the `workspace-set-scope` command.
 
@@ -402,7 +429,7 @@ or `..`.
 | `End` | Select last entry |
 | `Enter` | Switch to selected workspace / RootTree |
 | `Insert` | Create a RootTree in the selected workspace |
-| `Delete` | Delete selected RootTree (confirmation) |
+| `Delete`, `C-d` | Delete selected RootTree (confirmation) |
 | `M-Insert` | Create workspace |
 | `M-Delete` | Delete selected workspace (confirmation) |
 
@@ -485,7 +512,7 @@ The history is kept for the next time (`search_history.json` in the state direct
 |---|---|
 | `C-@`, `C-Space` | Set a mark at the cursor, or unset it if one is already there |
 | `C-x C-x` | Swap cursor and mark locations |
-| `M-u` (`Alt+u`) | Open the Mark list (each file is shown with the folder above it, `ge/main.go`, or `~/` for the home directory); Enter jumps in the current context, while `Alt+Enter` restores the workspace and RootTree when possible. `Delete` removes the selected mark; `\|all`, `\|workspaces`, `\|current` change the scope |
+| `M-u` (`Alt+u`) | Open the Mark list (each file is shown with the folder above it, `ge/main.go`, or `~/` for the home directory); Enter jumps in the current context, while `Alt+Enter` restores the workspace and RootTree when possible. `Delete` or `C-d` removes the selected mark; `\|all`, `\|workspaces`, `\|current` change the scope |
 | `C-w` | Kill region between cursor and mark |
 | `ESC-w`, `M-w` | Copy region between cursor and mark |
 | `C-y` | Yank (paste) previously killed or copied text |
@@ -530,6 +557,9 @@ Start with `ESC-x multiple-cursors`. While defining, the other keys move the rea
 | `C-u` | Clear the filter |
 | `C-l` | Reload |
 | `Tab` | Switch to the next mode |
+| `Delete` | Files mode: delete the selected file or directory after `y/n`. It is moved to the trash when possible; otherwise it asks again before deleting it permanently. Workspace directories are not deleted |
+| `Insert` | Files mode: ask for a name and create a file in the selected directory (or next to the selected file). `sub/name` makes the directories too; a name ending with `/` makes a directory |
+| `C-w` | Copy the full path of the selected entry to the kill buffer (Files and Search modes) |
 
 ### Keyboard macros
 

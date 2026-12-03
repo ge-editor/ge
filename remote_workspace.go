@@ -84,7 +84,8 @@ func resolveRemoteWorkspace(work, cwd string, create bool) (w *workspace.Workspa
 	file := remoteWorkFile(work, cwd)
 	name := work
 	if file != "" {
-		name = workspaceNameOfFile(file)
+		// "my.proj.ge-workspace" is the workspace "my_proj": a name has no ".".
+		name = workspace.SanitizeName(workspaceNameOfFile(file))
 	}
 
 	if file != "" {

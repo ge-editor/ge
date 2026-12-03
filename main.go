@@ -120,23 +120,35 @@ type ctxBox struct{ ctx context.Context }
 var latestDrawCtx atomic.Pointer[ctxBox]
 
 // requestDraw は main goroutine(mainLoop)からのみ呼ぶ。
-// 実行中の draw をキャンセルし、次の draw を1つだけ予約する。
+// 次の draw を1つだけ予約する。
 func requestDraw() {
-	ctx := tree.ECM.Rotate("draw") // 実行中の draw をキャンセル
-	latestDrawCtx.Store(&ctxBox{ctx})
-
 	select {
 	case drawReq <- struct{}{}:
 	default: // すでに保留中なら合流
 	}
 }
 
+// newDrawCtx は、これから始まる draw の ctx を新しくする (前の世代は
+// キャンセルされる)。uiMu を持った状態で、状態を変えた直後に呼ぶ。
+//
+// draw も uiMu を持って走るので、ここで止まる draw は無い。以前は
+// requestDraw (uiMu の外) で Rotate していたため、イベント処理の直後に
+// uiMu を取って「最新の状態を描いている」draw をキャンセルし、同じ内容を
+// もう一度描き直すことがあった。
+func newDrawCtx() {
+	latestDrawCtx.Store(&ctxBox{tree.ECM.Rotate("draw")})
+}
+
 var uiMu sync.Mutex
+
+// lastScreenW, lastScreenH: the size of the last EventResize (UI goroutine).
+var lastScreenW, lastScreenH int
 
 func eventLocked(tev tcell.Event) {
 	uiMu.Lock()
 	defer uiMu.Unlock()
 	event(tev)
+	newDrawCtx()
 }
 
 // drawLoop は描画専用の goroutine。draw は常にこの1本でしか走らない。
@@ -150,23 +162,23 @@ func drawLoop(stop <-chan struct{}, done chan<- struct{}) {
 		case <-drawReq:
 		}
 
+		uiMu.Lock()
+		// ctx はロックを取ってから読む: 描くのは今の状態で、その状態を
+		// 作ったイベントの ctx がこれ。
 		box := latestDrawCtx.Load()
 		if box == nil {
+			uiMu.Unlock()
 			continue
 		}
-
-		uiMu.Lock()
 		if !draw(box.ctx) {
 			Screen.Show()
+			// Restore the editor's default foreground and background colors
+			// for IME preedit rendering. Only after Show, which is what
+			// changes them: a canceled draw wrote nothing to the terminal,
+			// and this is a write of its own (not buffered by tcell).
+			theme.RestoreTerminalAttributes()
 		}
-		// Restore the editor's default foreground and background colors
-		// for IME preedit rendering.
-		theme.RestoreTerminalAttributes()
 		uiMu.Unlock()
-
-		// Restore the editor's default foreground and background colors
-		// for IME preedit rendering.
-		// theme.RestoreTerminalAttributes()
 	}
 }
 
@@ -249,6 +261,8 @@ func consumeMoreEvents() bool {
 // var drawCount int
 
 func draw(ctx context.Context) bool {
+	// The panes that did not change keep their cells (see screen.BeginFrame).
+	screen.BeginFrame()
 	// debug
 	// gecore.Echo.AddText(fmt.Sprintf("draw %d", drawCount))
 	// drawCount += 1
@@ -296,6 +310,13 @@ func event(tev tcell.Event) {
 		}
 
 	case *tcell.EventResize:
+		// A new size of the terminal: every pane draws itself again. The
+		// resize events posted only to wake the loop (postSyntaxUpdateWake)
+		// have the same size and do not.
+		if w, h := ev.Size(); w != lastScreenW || h != lastScreenH {
+			lastScreenW, lastScreenH = w, h
+			screen.ForceRedraw()
+		}
 		overlay.OverlayManager().Resize(*ev)
 		Screen.Resize(ev.Size())
 

@@ -10,9 +10,9 @@ import (
 	"github.com/ge-editor/gelog"
 )
 
-// The history of the search / replace form (search_form.go): what was
-// searched for and what was replaced with, each in its own list. M-p and M-n
-// in a field of the form bring the older and the newer text of that list.
+// The history of the search forms: searched text, replacement text, and
+// explorer file patterns, each in its own list. M-p and M-n in a field bring
+// the older and newer text of that list.
 // It lives next to the ESC x history (state.StateDir, e.g.
 // ~/.local/state/ge/search_history.json) and is loaded on first use.
 
@@ -20,8 +20,9 @@ const searchHistoryLimit = 200
 
 // The owners of the entries: one list for each field of the form.
 const (
-	searchHistoryOwner  = "search"
-	replaceHistoryOwner = "replace"
+	searchHistoryOwner      = "search"
+	replaceHistoryOwner     = "replace"
+	filePatternHistoryOwner = "file-pattern"
 )
 
 var searchHistory = sync.OnceValue(func() *excommand.History {
@@ -41,6 +42,9 @@ var searchHistory = sync.OnceValue(func() *excommand.History {
 
 // historyOwnerOfField is the owner of the history of a field of the form.
 func historyOwnerOfField(field int) string {
+	if field == fieldPattern {
+		return filePatternHistoryOwner
+	}
 	if field == fieldReplace {
 		return replaceHistoryOwner
 	}

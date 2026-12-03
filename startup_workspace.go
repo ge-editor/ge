@@ -3,15 +3,19 @@ package main
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"sync"
 	"time"
+
+	"github.com/gdamore/tcell/v3"
 
 	"github.com/ge-editor/editorleaf"
 	"github.com/ge-editor/gecore"
 	"github.com/ge-editor/gecore/tree"
 	"github.com/ge-editor/gecore/workspace"
 	"github.com/ge-editor/gelog"
+	"github.com/ge-editor/keychord"
 	"github.com/ge-editor/theme"
 )
 
@@ -20,17 +24,24 @@ import (
 // carry the same name ("default", or the directory name) and names are unique.
 const startupWorkspaceName = "(startup)"
 
-// restoreWorkspaces handles "--work FILE" and "--default-work".
+// restoreWorkspaces handles "--work FILE", "--default-work" and "ge DIR".
 //
 // initial is the workspace that workspace.InitDefault created. It is only
 // replaced when at least one workspace file was loaded; otherwise ge starts as
-// before and initial becomes the default workspace.
+// before and initial stays.
 //
 // Which workspace is the default workspace (saved to default.ge-workspace):
 //   - the one restored by --default-work, if any;
-//   - initial, when nothing was loaded (a plain start);
+//   - initial, when nothing was loaded and no directory was given
+//     ("ge", "ge FILE"): a plain start;
 //   - none when only --work files were loaded; the saved default workspace
-//     is then left alone.
+//     is then left alone;
+//   - none when a directory was given ("ge DIR") without --work and
+//     --default-work. If DIR/<dirname>.ge-workspace exists, ge asks whether
+//     to load it. When it does not exist, or the answer is no, initial stays
+//     as it is, but its file is not decided (workspace.PathDecided is
+//     false): ge asks for it when quitting, and the default workspace file
+//     is left alone.
 //
 // Every workspace is saved to its own file by the periodic save, including
 // the ones loaded with --work.
@@ -42,15 +53,70 @@ func restoreWorkspaces(initial *workspace.Workspace) {
 		return
 	}
 	if !gecore.DefaultWork && len(gecore.WorkFiles) == 0 {
-		workspace.SetDefault(initial)
+		if len(gecore.WorkSpaces) == 0 {
+			workspace.SetDefault(initial)
+			return
+		}
+		if path := dirWorkspaceFile(gecore.WorkSpaces[0]); path != "" {
+			askLoadDirWorkspace(initial, path)
+		}
 		return
 	}
+	loadStartupWorkspaces(initial, gecore.DefaultWork, gecore.WorkFiles, true)
+}
 
+// dirWorkspaceFile returns DIR/<dirname>.ge-workspace when that file exists,
+// and "" otherwise (also for a directory without a usable name, such as "/").
+func dirWorkspaceFile(dir string) string {
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return ""
+	}
+	base := filepath.Base(abs)
+	if base == "" || base == "." || base == string(filepath.Separator) {
+		return ""
+	}
+	path := filepath.Join(abs, base+workspace.FileExt)
+	if info, err := os.Stat(path); err != nil || info.IsDir() {
+		return ""
+	}
+	return path
+}
+
+// askLoadDirWorkspace asks in the minibuffer whether to load path in place of
+// initial. "n" (and C-g) keep initial, whose file stays undecided.
+func askLoadDirWorkspace(initial *workspace.Workspace, path string) {
+	mb := editorleaf.MinibufferManager()
+	prompt := fmt.Sprintf("Load workspace file %s? [y/n]: ", path)
+	session := editorleaf.NewSession(prompt, func(km *keychord.RootNode, _ *editorleaf.Editorleaf) {
+		km.BindKeyEvent(func(ev tcell.EventKey) (string, keychord.KeyDispatchTransition) {
+			switch ev.Str() {
+			case "y", "Y":
+				mb.Close()
+				if slices.Contains(workspace.All(), initial) {
+					loadStartupWorkspaces(initial, false, []string{path}, false)
+				}
+			case "n", "N":
+				mb.Close()
+			}
+			return "", keychord.DispatchExecuted
+		})
+	})
+	mb.Start(session, nil)
+}
+
+// loadStartupWorkspaces loads the default workspace (defaultWork) and the
+// given workspace files, and replaces initial by them. When nothing could be
+// loaded initial stays, and becomes the default workspace only when
+// fallbackDefault is true.
+func loadStartupWorkspaces(initial *workspace.Workspace, defaultWork bool, workFiles []string, fallbackDefault bool) {
 	before := workspace.All()
 	originalName := initial.Name
 	if err := initial.Rename(startupWorkspaceName); err != nil {
 		echoWorkspaceError(err.Error())
-		workspace.SetDefault(initial)
+		if fallbackDefault {
+			workspace.SetDefault(initial)
+		}
 		return
 	}
 
@@ -63,7 +129,7 @@ func restoreWorkspaces(initial *workspace.Workspace) {
 		shownRoot     *tree.RootTreeStruct // displayed RootTree of the first --work file
 	)
 
-	if gecore.DefaultWork {
+	if defaultWork {
 		path, err := workspace.DefaultFilePath()
 		switch {
 		case err != nil:
@@ -81,7 +147,7 @@ func restoreWorkspaces(initial *workspace.Workspace) {
 		}
 	}
 
-	for _, given := range gecore.WorkFiles {
+	for _, given := range workFiles {
 		path := workspaceFilePath(given)
 		_, err := workspace.LoadFile(path)
 		if err != nil {
@@ -94,11 +160,13 @@ func restoreWorkspaces(initial *workspace.Workspace) {
 	}
 
 	if defaultLoaded == nil && shownRoot == nil {
-		// Nothing could be loaded: continue as a plain start.
+		// Nothing could be loaded: continue as before.
 		if err := initial.Rename(originalName); err != nil {
 			gelog.Error(err.Error())
 		}
-		workspace.SetDefault(initial)
+		if fallbackDefault {
+			workspace.SetDefault(initial)
+		}
 		return
 	}
 	if shownRoot == nil {
@@ -113,6 +181,10 @@ func restoreWorkspaces(initial *workspace.Workspace) {
 	if err := initial.Close(); err != nil {
 		// The empty startup workspace stays in the menu; harmless.
 		gelog.Error(err.Error())
+	} else {
+		// The periodic save may have written its initial file already (the
+		// answer to "Load workspace file?" can come later): remove it.
+		initial.DiscardInitialFile()
 	}
 	workspace.SetDefault(defaultLoaded) // no-op when only --work files were loaded
 

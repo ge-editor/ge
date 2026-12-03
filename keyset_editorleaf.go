@@ -18,7 +18,6 @@ import (
 	"github.com/ge-editor/gecore/pathscope"
 	"github.com/ge-editor/gecore/popupmenu"
 	"github.com/ge-editor/gecore/tree"
-	"github.com/ge-editor/gecore/workspace"
 	"github.com/ge-editor/gelog"
 	"github.com/ge-editor/keychord"
 	"github.com/ge-editor/theme"
@@ -118,25 +117,16 @@ func KeysetEditorleaf(km *keychord.RootNode, editor *editorleaf.Editorleaf) {
 			mb.Close()
 		}
 
-		// PathScope of this Mark mode only. It starts from the setting of the
-		// workspace, is changed by "|all", "|workspaces" and "|current" in the
-		// filter input, and is dropped when the mode closes.
-		var scope *pathscope.Session
-		if w := workspace.Current(); w != nil {
-			scope = w.NewSession(pathscope.FeatureMark)
-		} else {
-			scope = pathscope.NewSession(pathscope.All, nil)
-		}
-		// notice is the error of a scope command, shown once in the echo line.
-		notice := ""
+		// PathScope of this Mark mode only (see listScope): "|all",
+		// "|workspaces" and "|current" in the filter input change it.
+		scope := newListScope(pathscope.FeatureMark, mb)
 
 		// The text at each mark is read again at every update, so the list
 		// shows what is there now and not the label of the time the mark was set.
 		texts := editorleaf.NewMarkTextCache()
 
 		updateItems := func() []string {
-			bytes, _, _ := mb.GetBytes()
-			filter, _, typingCommand := parseMarkInput(string(bytes))
+			filter, typingCommand := scope.input()
 			texts.Begin()
 			rows := map[*mark.Mark]markRow{}
 			var inScope, total int
@@ -147,17 +137,7 @@ func KeysetEditorleaf(km *keychord.RootNode, editor *editorleaf.Editorleaf) {
 			})
 			items := formatMarkItems(mks, rows, popupTextWidth())
 			pm.SetItems(items)
-			// The state of the Mark mode is shown in the echo line. The echo
-			// text is cleared when it is drawn, so it is set again on every
-			// update. It is not set once the mode is closed (this also runs
-			// after the key that closed it).
-			if mb.IsActive() {
-				gecore.Echo.SetText(markScopeStatus(scope.Kind(), inScope, total, typingCommand))
-				if notice != "" {
-					gecore.Echo.AddText("⚠" + notice).WithStyle(theme.ColorEchoRed)
-					notice = ""
-				}
-			}
+			scope.showStatus(inScope, total, typingCommand)
 			return items
 		}
 
@@ -197,42 +177,12 @@ func KeysetEditorleaf(km *keychord.RootNode, editor *editorleaf.Editorleaf) {
 			return mk
 		}
 
-		// applyScopeInput runs the input as a scope command when it starts with
-		// "|". It reports whether it did, so that Enter does not open a mark.
-		// The list and the echo line are rebuilt by updateItems, which runs
-		// after every key.
-		applyScopeInput := func() bool {
-			bytes, _, _ := mb.GetBytes()
-			_, name, isCommand := parseMarkInput(string(bytes))
-			if !isCommand {
-				return false
-			}
-			name = strings.TrimSpace(name)
-			if name == "" {
-				return true // "|" alone only shows the candidates in the echo line
-			}
-			kind, err := pathscope.ParseKind(name)
-			if err != nil {
-				notice = err.Error() // the input stays as typed
-				return true
-			}
-			scope.Set(kind)
-			mb.SetStringAtEnd("") // the text filter starts again from empty
-			return true
-		}
-
 		bindPmKeymap := func(km *keychord.RootNode, pm *manager.PopupmenuManagerStruct) {
 			// KeysetPopupmenuCommon(km, pm.Popupmenu())
 			km.Bind("Tab").Do(func() {
-				bytes, _, _ := mb.GetBytes()
-				if completed, ok := completeMarkScopeInput(string(bytes)); ok {
-					mb.SetStringAtEnd(completed)
-					return
+				if !scope.tab() {
+					mb.Editor().InsertTab()
 				}
-				if _, _, typingCommand := parseMarkInput(string(bytes)); typingCommand {
-					return // no tab character inside a scope command
-				}
-				mb.Editor().InsertTab()
 			})
 			// Delete and Ctrl+D remove the selected mark; with no mark
 			// listed they delete a character of the filter as usual.
@@ -248,7 +198,7 @@ func KeysetEditorleaf(km *keychord.RootNode, editor *editorleaf.Editorleaf) {
 			km.Bind("Delete").Do(removeMark)
 			km.Bind("Ctrl+D").Do(removeMark)
 			km.Bind("Enter").Do(func() {
-				if applyScopeInput() {
+				if scope.apply() {
 					return
 				}
 				mk := resolveMark(getMarkByMarksIndex())
@@ -261,7 +211,7 @@ func KeysetEditorleaf(km *keychord.RootNode, editor *editorleaf.Editorleaf) {
 				close()
 			})
 			km.Bind("Alt+Enter").Do(func() {
-				if applyScopeInput() {
+				if scope.apply() {
 					return
 				}
 				mk := resolveMark(getMarkByMarksIndex())
@@ -373,7 +323,6 @@ func KeysetEditorleaf(km *keychord.RootNode, editor *editorleaf.Editorleaf) {
 	})
 
 	// Save as
-	// これはひとまず OK
 	km.Bind("Ctrl+X", "Ctrl+w").Do(func() {
 		const (
 			InputMinibuffer utils.TargetValue = iota

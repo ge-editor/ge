@@ -2,6 +2,7 @@ package main
 
 import (
 	"github.com/ge-editor/explorerleaf"
+	"github.com/ge-editor/gecore/tree"
 	"github.com/ge-editor/keychord"
 )
 
@@ -31,8 +32,21 @@ func KeysetExplorerleaf(km *keychord.RootNode, ex *explorerleaf.ExplorerLeaf) {
 	km.Bind("Ctrl+H").Do(ex.BackspaceFilter)
 	km.Bind("Ctrl+U").Do(ex.ClearFilter)
 
+	// File operations (explorer_fileops.go): Delete and Insert in the Files
+	// mode, C-w copies the full path of the selected row.
+	km.Bind("Delete").Do(func() { explorerDelete(ex) })
+	km.Bind("Insert").Do(func() { explorerInsertFile(ex) })
+	km.Bind("Ctrl+W").Do(func() { explorerCopyPath(ex) })
+
 	km.Bind("Ctrl+L").Do(ex.Reload)
 	km.Bind("Tab").Do(ex.NextMode)
+	// Close the active Explorer pane when another pane remains. DeleteWindow
+	// is a no-op for the last pane.
+	km.Bind("Ctrl+X", "k").Do(func() {
+		if active := tree.GetActiveTree(); active != nil {
+			active.DeleteWindow()
+		}
+	})
 
 	// Search: C-s opens the search form (explorer_search_form.go). When Tab
 	// brings the pane to the Search mode the form is opened too. + and -

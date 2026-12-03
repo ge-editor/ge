@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"strings"
 
 	"github.com/ge-editor/editorleaf"
 	"github.com/ge-editor/gecore"
@@ -14,7 +13,6 @@ import (
 	"github.com/ge-editor/gecore/popupmenu"
 	"github.com/ge-editor/gecore/state"
 	"github.com/ge-editor/gecore/tree"
-	"github.com/ge-editor/gecore/workspace"
 	"github.com/ge-editor/keychord"
 	"github.com/ge-editor/theme"
 	"github.com/ge-editor/utils"
@@ -80,22 +78,14 @@ func startRecentOpen(editor *editorleaf.Editorleaf) {
 		mb.Close()
 	}
 
-	// PathScope of this list only: it starts from the setting of the
-	// workspace and is dropped when the list closes.
-	var scope *pathscope.Session
-	if w := workspace.Current(); w != nil {
-		scope = w.NewSession(pathscope.FeatureRecent)
-	} else {
-		scope = pathscope.NewSession(pathscope.All, nil)
-	}
-	notice := "" // the error of a scope command, shown once in the echo line
+	// PathScope of this list only (see listScope).
+	scope := newListScope(pathscope.FeatureRecent, mb)
 
 	// shown[i] is the path of the i-th row of the popup.
 	var shown []string
 
 	updateItems := func() []string {
-		bytes, _, _ := mb.GetBytes()
-		filter, _, typingCommand := parseMarkInput(string(bytes))
+		filter, typingCommand := scope.input()
 
 		matcher := scope.Matcher()
 		shown = shown[:0]
@@ -118,55 +108,18 @@ func startRecentOpen(editor *editorleaf.Editorleaf) {
 		items := recentLines(shown, popupTextWidth())
 		pm.SetItems(items)
 
-		// The echo text is cleared when it is drawn, so it is set again on
-		// every update; not once the list is closed (this also runs after
-		// the key that closed it).
-		if mb.IsActive() {
-			gecore.Echo.SetText(markScopeStatus(scope.Kind(), inScope, len(all), typingCommand))
-			if notice != "" {
-				gecore.Echo.AddText("⚠" + notice).WithStyle(theme.ColorEchoRed)
-				notice = ""
-			}
-		}
+		scope.showStatus(inScope, len(all), typingCommand)
 		return items
-	}
-
-	// applyScopeInput runs the input as a scope command when it starts with
-	// "|" and reports whether it did, so that Enter does not open a file.
-	applyScopeInput := func() bool {
-		bytes, _, _ := mb.GetBytes()
-		_, name, isCommand := parseMarkInput(string(bytes))
-		if !isCommand {
-			return false
-		}
-		name = strings.TrimSpace(name)
-		if name == "" {
-			return true // "|" alone only shows the candidates in the echo line
-		}
-		kind, err := pathscope.ParseKind(name)
-		if err != nil {
-			notice = err.Error() // the input stays as typed
-			return true
-		}
-		scope.Set(kind)
-		mb.SetStringAtEnd("") // the text filter starts again from empty
-		return true
 	}
 
 	bindPmKeymap := func(km *keychord.RootNode) {
 		km.Bind("Tab").Do(func() {
-			bytes, _, _ := mb.GetBytes()
-			if completed, ok := completeMarkScopeInput(string(bytes)); ok {
-				mb.SetStringAtEnd(completed)
-				return
+			if !scope.tab() {
+				mb.Editor().InsertTab()
 			}
-			if _, _, typingCommand := parseMarkInput(string(bytes)); typingCommand {
-				return // no tab character inside a scope command
-			}
-			mb.Editor().InsertTab()
 		})
 		km.Bind("Enter").Do(func() {
-			if applyScopeInput() {
+			if scope.apply() {
 				return
 			}
 			index, _ := pm.GetItem()

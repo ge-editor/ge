@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -162,39 +163,57 @@ func workspaceMenuUsage() []string {
 // newRootTreePrompt asks for a RootTree name, then creates it in w and
 // switches to it.
 func newRootTreePrompt(w *workspace.Workspace) {
+	askRootTreeName(w, "", false)
+}
+
+// askRootTreeName is newRootTreePrompt with the text to start from. A name
+// that contains "." is refused with a message and asked for again (retry),
+// starting from what was typed; C-g gives up.
+func askRootTreeName(w *workspace.Workspace, initial string, retry bool) {
 	mb := editorleaf.MinibufferManager()
 
-	session := editorleaf.NewSession("New RootTree in "+w.Name+": ", func(km *keychord.RootNode, miniEditor *editorleaf.Editorleaf) {
+	session := editorleaf.NewSession("New RootTree in "+w.Name+nameRetryNote(retry)+": ", func(km *keychord.RootNode, miniEditor *editorleaf.Editorleaf) {
 		KeysetMinibufferCommon(km, miniEditor)
 		km.Bind("Enter").Do(func() {
 			bytes, _, _ := mb.GetBytes()
 			name := strings.TrimSpace(string(bytes))
 			mb.Close()
-			createRootTree(w, name)
+			if err := createRootTree(w, name); errors.Is(err, workspace.ErrNameSeparator) {
+				askRootTreeName(w, name, true)
+			}
 		})
 	})
 	// Nothing to update while typing, so no completion callback. (The menu
 	// that opened this prompt has already been closed, and its callback
 	// replaced by this nil.)
 	mb.Start(session, nil)
+	if initial != "" {
+		mb.SetString(initial)
+		mb.Editor().MoveCursorEndOfFile()
+	}
 }
 
-// createRootTree creates a RootTree in w and switches to it.
-func createRootTree(w *workspace.Workspace, name string) {
+// createRootTree creates a RootTree in w and switches to it. Errors are
+// reported in the echo area and returned too, so that the prompt can ask
+// again for a name that contains "." (errors.Is(err,
+// workspace.ErrNameSeparator)).
+func createRootTree(w *workspace.Workspace, name string) error {
 	if name == "" || strings.ContainsAny(name, "\r\n") {
-		gecore.Echo.AddText("RootTree name must be a single non-empty line")
-		return
+		err := errors.New("RootTree name must be a single non-empty line")
+		gecore.Echo.AddText(err.Error())
+		return err
 	}
 	rt, err := w.NewRootTree(name, tree.LeafTypes.GetDefaultLeafType())
 	if err != nil {
-		gecore.Echo.AddText(err.Error())
-		return
+		gecore.Echo.AddText("⚠" + err.Error()).WithStyle(theme.ColorEchoRed)
+		return err
 	}
 	if err := workspace.Switch(workspace.Entry{Workspace: w, RootTree: rt}); err != nil {
 		gecore.Echo.AddText(err.Error())
-		return
+		return err
 	}
 	gecore.Echo.AddText("RootTree " + name + " created in workspace " + w.Name)
+	return nil
 }
 
 // confirmDeleteRootTree asks "[y/n]" in the minibuffer and deletes the
@@ -279,53 +298,70 @@ func workspaceMenuItems(filter string) ([]string, []workspace.Entry) {
 // newWorkspacePrompt asks for a workspace name in the minibuffer, then
 // creates the workspace and switches to it.
 func newWorkspacePrompt() {
+	askWorkspaceName("", false)
+}
+
+// askWorkspaceName is newWorkspacePrompt with the text to start from. A name
+// that contains "." is refused with a message and asked for again (retry),
+// starting from what was typed; C-g gives up.
+func askWorkspaceName(initial string, retry bool) {
 	mb := editorleaf.MinibufferManager()
 
-	session := editorleaf.NewSession("New workspace: ", func(km *keychord.RootNode, miniEditor *editorleaf.Editorleaf) {
+	session := editorleaf.NewSession("New workspace"+nameRetryNote(retry)+": ", func(km *keychord.RootNode, miniEditor *editorleaf.Editorleaf) {
 		KeysetMinibufferCommon(km, miniEditor)
 		km.Bind("Enter").Do(func() {
 			bytes, _, _ := mb.GetBytes()
 			name := strings.TrimSpace(string(bytes))
 			mb.Close()
-			createWorkspace(name)
+			if err := createWorkspace(name); errors.Is(err, workspace.ErrNameSeparator) {
+				askWorkspaceName(name, true)
+			}
 		})
 	})
 	// Nothing to update while typing, so no completion callback. (The menu
 	// that opened this prompt has already been closed, and its callback
 	// replaced by this nil.)
 	mb.Start(session, nil)
+	if initial != "" {
+		mb.SetString(initial)
+		mb.Editor().MoveCursorEndOfFile()
+	}
 }
 
 // createWorkspace creates a workspace with one RootTree named "main" and
 // switches to it. The workspace directory is the current directory.
-// Errors are reported in the echo area.
-func createWorkspace(name string) {
+// Errors are reported in the echo area and returned too, so that the prompt
+// can ask again for a name that contains "." (errors.Is(err,
+// workspace.ErrNameSeparator)).
+func createWorkspace(name string) error {
 	if name == "" || strings.ContainsAny(name, "\r\n") {
-		gecore.Echo.AddText("Workspace name must be a single non-empty line")
-		return
+		err := errors.New("Workspace name must be a single non-empty line")
+		gecore.Echo.AddText(err.Error())
+		return err
 	}
 	dir, err := os.Getwd()
 	if err != nil {
 		gecore.Echo.AddText(err.Error())
-		return
+		return err
 	}
 
 	w, err := workspace.New(name, []string{dir})
 	if err != nil {
-		gecore.Echo.AddText(err.Error())
-		return
+		gecore.Echo.AddText("⚠" + err.Error()).WithStyle(theme.ColorEchoRed)
+		return err
 	}
 	rt, err := w.NewRootTree("main", tree.LeafTypes.GetDefaultLeafType())
 	if err != nil {
 		_ = w.Close() // roll back: nothing is displayed from it yet
 		gecore.Echo.AddText(err.Error())
-		return
+		return err
 	}
 	if err := workspace.Switch(workspace.Entry{Workspace: w, RootTree: rt}); err != nil {
 		gecore.Echo.AddText(err.Error())
-		return
+		return err
 	}
 	gecore.Echo.AddText("Workspace " + name + " created")
+	return nil
 }
 
 // confirmDeleteWorkspace asks "[y/n]" in the minibuffer and deletes w on y.

@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/gdamore/tcell/v3"
@@ -62,8 +63,10 @@ const (
 	gitCommandLimit  = 3 * time.Second // for one run of git
 )
 
-// gitFileState is what is known of the file of one buffer.
-type gitFileState struct {
+// gitResult is what is known of the file of one buffer, at one moment. It is
+// not changed once it is published (gitFileState.res): the draw reads it while
+// the next one is made on a goroutine of its own.
+type gitResult struct {
 	path    string
 	loaded  bool      // base, gitDir and fingerprint are read
 	checked time.Time // when the fingerprint was looked at
@@ -73,72 +76,201 @@ type gitFileState struct {
 	hasBase     bool
 	base        []string // the lines of the file of HEAD
 
-	// The comparison with the text of the buffer at this version.
-	cached  bool
+	// The comparison with the text of the buffer at this version. diffed is
+	// false when the commit was read again but not compared yet.
+	diffed  bool
 	version uint64
 	rowsLen int
 	hunks   []lineHunk
 	marks   [][2]tcell.Color // by row: the upper and the lower mark
 }
 
-var gitStates = map[*editbuffer.EditBuffer]*gitFileState{}
+// gitFileState is the latest gitResult of one buffer and the work under way.
+//
+// The draw (gitGutterProvider) only reads res. When res is out of date it
+// starts one goroutine that runs git and the diff, and draws the old marks
+// until the new ones are published; then the screen is drawn again. git and
+// the diff used to run in the draw itself, holding uiMu: the screen and the
+// keys waited for them (git up to gitCommandLimit, the diff after every
+// edit).
+type gitFileState struct {
+	mu   sync.Mutex
+	res  *gitResult
+	busy bool   // a goroutine is making the next result
+	seq  uint64 // the last computation started
+	pub  uint64 // the computation res comes from
+}
 
-// gitState is the state of eb, up to date.
-func gitState(eb *editbuffer.EditBuffer) *gitFileState {
+var gitStates = map[*editbuffer.EditBuffer]*gitFileState{} // UI goroutine only
+
+// gitMarker is the data of the EventInterrupt posted when new marks were
+// published, so that they are drawn.
+const gitMarker = "ge-git-update"
+
+func gitStateOf(eb *editbuffer.EditBuffer) *gitFileState {
 	st := gitStates[eb]
 	if st == nil {
 		st = &gitFileState{}
 		gitStates[eb] = st
 	}
-	st.update(eb, false)
 	return st
 }
 
-// update reads the commit if that is needed (force: whatever it is), and
-// compares again if the text changed.
-func (st *gitFileState) update(eb *editbuffer.EditBuffer, force bool) {
-	now := time.Now()
-	path := eb.GetPath()
-	if path != st.path {
-		st.path, st.loaded = path, false
-	}
-	if st.loaded && now.Sub(st.checked) >= gitCheckInterval {
-		st.checked = now
-		if gitFingerprint(st.gitDir) != st.fingerprint {
-			st.loaded = false
-		}
-	}
-	if force || !st.loaded {
-		st.loadBase()
-		st.checked = now
-		st.cached = false
-	}
-
+// gitLines is the text of the rows, for the diff (a copy: the rows are edited
+// while the diff runs).
+func gitLines(eb *editbuffer.EditBuffer) []string {
 	rows := *eb.Rows()
-	version := eb.Version()
-	if st.cached && st.version == version && st.rowsLen == len(rows) {
-		return
-	}
-	st.cached, st.version, st.rowsLen = true, version, len(rows)
-	st.hunks, st.marks = nil, nil
-	if !st.hasBase {
-		return
-	}
-
 	lines := make([]string, len(rows))
 	for i, r := range rows {
 		lines[i] = string(r)
 	}
-	st.hunks = diffLines(st.base, lines)
-	st.marks = make([][2]tcell.Color, len(lines))
-	for _, h := range st.hunks {
+	return lines
+}
+
+// current returns the result to draw with, and starts making the next one
+// on a goroutine if this one is out of date. Called on the UI goroutine (the
+// draw), for every row drawn: when nothing is to be done it only compares.
+func (st *gitFileState) current(eb *editbuffer.EditBuffer) *gitResult {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	res := st.res
+	if st.busy {
+		return res
+	}
+
+	now := time.Now()
+	path := eb.GetPath()
+	version, rowsLen := eb.Version(), len(*eb.Rows())
+	textSame := res != nil && res.path == path && res.diffed &&
+		res.version == version && res.rowsLen == rowsLen
+	if textSame && now.Sub(res.checked) < gitCheckInterval {
+		return res
+	}
+
+	// The text is copied only when it has to be compared again; a look at
+	// the repository alone does not need it.
+	var lines []string
+	if !textSame {
+		lines = gitLines(eb)
+	}
+	st.seq++
+	seq := st.seq
+	st.busy = true
+	go func() {
+		next := computeGit(res, path, lines, version, rowsLen, false, now)
+		st.mu.Lock()
+		st.busy = false
+		changed := st.publish(next, seq)
+		st.mu.Unlock()
+		if changed {
+			postGitUpdate()
+		}
+	}()
+	return res
+}
+
+// now makes the result up to date at once (force: the commit is read again
+// whatever it is) and returns it. For the commands, which act on the hunks.
+func (st *gitFileState) now(eb *editbuffer.EditBuffer, force bool) *gitResult {
+	st.mu.Lock()
+	prev := st.res
+	st.seq++
+	seq := st.seq
+	st.mu.Unlock()
+
+	res := computeGit(prev, eb.GetPath(), gitLines(eb), eb.Version(), len(*eb.Rows()), force, time.Now())
+
+	st.mu.Lock()
+	changed := st.publish(res, seq)
+	st.mu.Unlock()
+	if changed {
+		screen.ForceRedraw() // the gutter marks (see postGitUpdate)
+	}
+	return res
+}
+
+// publish makes res the current result unless a later computation was
+// published already. It reports whether a draw is wanted: the marks may look
+// different, or the commit was read again and the text is still to be
+// compared with it (the next draw starts that). st.mu is held.
+func (st *gitFileState) publish(res *gitResult, seq uint64) bool {
+	if seq < st.pub {
+		return false
+	}
+	old := st.res
+	st.res, st.pub = res, seq
+	return old == nil || !res.diffed || old.hasBase != res.hasBase || !sameMarks(old.marks, res.marks)
+}
+
+func sameMarks(a, b [][2]tcell.Color) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// postGitUpdate wakes the main loop, which then draws (see ge/main.go).
+func postGitUpdate() {
+	// The gutter marks are not part of what a pane compares to know whether
+	// it has to draw again (they are not versioned): draw them all. The
+	// marks are published before this, so a pane that took the generation
+	// before it read the old marks sees a new one in the next frame.
+	screen.ForceRedraw()
+	defer func() { _ = recover() }() // the screen may be closing
+	select {
+	case screen.Get().EventQ() <- tcell.NewEventInterrupt(gitMarker):
+	default: // the queue is full: the events in it are drawn anyway
+	}
+}
+
+// computeGit makes the result for the text lines (nil: the text did not
+// change since prev, only the repository is looked at) of the file path,
+// from prev (nil: nothing yet). It runs git, so it is not run while uiMu is
+// held, except by the commands.
+func computeGit(prev *gitResult, path string, lines []string, version uint64, rowsLen int, force bool, now time.Time) *gitResult {
+	r := &gitResult{path: path, checked: now}
+	if prev != nil && prev.path == path && prev.loaded && !force {
+		r.loaded, r.gitDir, r.fingerprint = true, prev.gitDir, prev.fingerprint
+		r.hasBase, r.base = prev.hasBase, prev.base
+		if gitFingerprint(r.gitDir) != r.fingerprint {
+			r.loaded = false
+		}
+	}
+	reloaded := false
+	if !r.loaded {
+		r.loadBase()
+		reloaded = true
+	}
+
+	if lines == nil {
+		// The text is the one prev was compared with. If the commit is
+		// the same, so are the marks; if not, they are shown until the
+		// next draw compares again (diffed false).
+		r.version, r.rowsLen = prev.version, prev.rowsLen
+		r.hunks, r.marks = prev.hunks, prev.marks
+		r.diffed = !reloaded
+		return r
+	}
+
+	r.diffed, r.version, r.rowsLen = true, version, rowsLen
+	if !r.hasBase {
+		return r
+	}
+	r.hunks = diffLines(r.base, lines)
+	r.marks = make([][2]tcell.Color, len(lines))
+	for _, h := range r.hunks {
 		if h.newCount == 0 { // deleted: between two rows
 			row, half := h.newStart-1, 1
 			if row < 0 {
 				row, half = 0, 0
 			}
-			if row < len(st.marks) && st.marks[row][half] == tcell.ColorDefault {
-				st.marks[row][half] = gitColorDeleted
+			if row < len(r.marks) && r.marks[row][half] == tcell.ColorDefault {
+				r.marks[row][half] = gitColorDeleted
 			}
 			continue
 		}
@@ -146,14 +278,15 @@ func (st *gitFileState) update(eb *editbuffer.EditBuffer, force bool) {
 		if h.oldCount == 0 {
 			c = gitColorAdded
 		}
-		for r := h.newStart; r < h.newStart+h.newCount && r < len(st.marks); r++ {
-			st.marks[r] = [2]tcell.Color{c, c}
+		for row := h.newStart; row < h.newStart+h.newCount && row < len(r.marks); row++ {
+			r.marks[row] = [2]tcell.Color{c, c}
 		}
 	}
+	return r
 }
 
 // loadBase reads the file of HEAD.
-func (st *gitFileState) loadBase() {
+func (st *gitResult) loadBase() {
 	st.loaded, st.hasBase, st.base, st.gitDir, st.fingerprint = true, false, nil, "", ""
 	if st.path == "" || !filepath.IsAbs(st.path) {
 		return
@@ -222,7 +355,7 @@ func splitCommitLines(s string) []string {
 }
 
 // hunkAt is the hunk that is marked at the row.
-func (st *gitFileState) hunkAt(row int) (lineHunk, bool) {
+func (st *gitResult) hunkAt(row int) (lineHunk, bool) {
 	for _, h := range st.hunks {
 		if h.newCount > 0 {
 			if row >= h.newStart && row < h.newStart+h.newCount {
@@ -239,13 +372,13 @@ func (st *gitFileState) hunkAt(row int) (lineHunk, bool) {
 }
 
 // original are the lines of the commit of the hunk.
-func (st *gitFileState) original(h lineHunk) []string {
+func (st *gitResult) original(h lineHunk) []string {
 	return st.base[h.oldStart : h.oldStart+h.oldCount]
 }
 
 func gitGutterProvider(eb *editbuffer.EditBuffer, rowIndex int, marks *editorleaf.GutterMarks) {
-	st := gitState(eb)
-	if rowIndex < 0 || rowIndex >= len(st.marks) {
+	st := gitStateOf(eb).current(eb)
+	if st == nil || rowIndex < 0 || rowIndex >= len(st.marks) {
 		return
 	}
 	marks[editorleaf.GutterLeftTop] = st.marks[rowIndex][0]
@@ -256,7 +389,7 @@ func gitGutterProvider(eb *editbuffer.EditBuffer, rowIndex int, marks *editorlea
 
 // gitHunkAtCursor is the active editor and the hunk that is marked at its
 // cursor.
-func gitHunkAtCursor() (*editorleaf.Editorleaf, *gitFileState, lineHunk, error) {
+func gitHunkAtCursor() (*editorleaf.Editorleaf, *gitResult, lineHunk, error) {
 	var none lineHunk
 	t := tree.GetActiveTree()
 	if t == nil {
@@ -266,7 +399,8 @@ func gitHunkAtCursor() (*editorleaf.Editorleaf, *gitFileState, lineHunk, error) 
 	if !ok {
 		return nil, nil, none, errors.New("the active window is not an editor")
 	}
-	st := gitState(ed.EditBuffer())
+	eb := ed.EditBuffer()
+	st := gitStateOf(eb).now(eb, false)
 	if !st.hasBase {
 		return nil, nil, none, errors.New("no commit to compare with: not in a git repository, or not committed yet")
 	}
@@ -289,7 +423,7 @@ func gitCopy(lines []string) {
 	gecore.Echo.AddText(fmt.Sprintf("Copied %d line(s) of the commit", len(lines)))
 }
 
-func gitRevert(ed *editorleaf.Editorleaf, st *gitFileState, h lineHunk) error {
+func gitRevert(ed *editorleaf.Editorleaf, st *gitResult, h lineHunk) error {
 	lines := st.original(h)
 	rows := make([][]byte, len(lines))
 	for i, l := range lines {
@@ -436,12 +570,7 @@ func init() {
 				return true, errors.New("the active window is not an editor")
 			}
 			eb := ed.EditBuffer()
-			st := gitStates[eb]
-			if st == nil {
-				st = &gitFileState{}
-				gitStates[eb] = st
-			}
-			st.update(eb, true)
+			gitStateOf(eb).now(eb, true)
 			gecore.Echo.AddText("Git: compared with the last commit again")
 			return true, nil
 		},

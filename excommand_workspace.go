@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -192,14 +193,14 @@ func findRenameTarget(text string) (renameTarget, string, error) {
 }
 
 func runWorkspaceRename(ctx context.Context, args []string) (bool, error) {
-	text := commandArgText(args, "workspace-rename", "rename-workspace", "roottree-rename")
+	text := commandArgText(args, "workspace-or-roottree-rename", "workspace-rename", "rename-workspace", "roottree-rename")
 	if text == "" {
 		// The current workspace.
 		w := workspace.Current()
 		if w == nil {
 			return true, nil
 		}
-		promptRename(renameTarget{name: w.Name, w: w})
+		promptRename(renameTarget{name: w.Name, w: w}, "", false)
 		return true, nil
 	}
 	t, newName, err := findRenameTarget(text)
@@ -208,36 +209,58 @@ func runWorkspaceRename(ctx context.Context, args []string) (bool, error) {
 		return true, nil
 	}
 	if newName == "" {
-		promptRename(t)
+		promptRename(t, "", false)
 		return true, nil
 	}
-	renameTargetTo(t, newName)
+	if err := renameTargetTo(t, newName); errors.Is(err, workspace.ErrNameSeparator) {
+		// Not accepted: ask for the name again, starting from what was typed.
+		promptRename(t, newName, true)
+	}
 	return true, nil
 }
 
-// promptRename asks for the new name in the minibuffer, starting from the
-// old one.
-func promptRename(t renameTarget) {
+// promptRename asks for the new name in the minibuffer, starting from initial
+// (the old name when initial is empty). A name that contains "." is refused
+// with a message and asked for again, starting from what was typed (retry
+// marks such a second asking in the prompt). C-g gives up.
+func promptRename(t renameTarget, initial string, retry bool) {
 	mb := editorleaf.MinibufferManager()
-	old := t.w.Name
-	if t.rt != nil {
-		old = t.rt.Name
+	if initial == "" {
+		initial = t.w.Name
+		if t.rt != nil {
+			initial = t.rt.Name
+		}
 	}
-	session := editorleaf.NewSession(fmt.Sprintf("Rename %s to: ", t.name), func(km *keychord.RootNode, miniEditor *editorleaf.Editorleaf) {
+	session := editorleaf.NewSession(fmt.Sprintf("Rename %s to%s: ", t.name, nameRetryNote(retry)), func(km *keychord.RootNode, miniEditor *editorleaf.Editorleaf) {
 		KeysetMinibufferCommon(km, miniEditor)
 		km.Bind("Enter").Do(func() {
 			bytes, _, _ := mb.GetBytes()
 			name := strings.TrimSpace(string(bytes))
 			mb.Close()
-			renameTargetTo(t, name)
+			if err := renameTargetTo(t, name); errors.Is(err, workspace.ErrNameSeparator) {
+				promptRename(t, name, true)
+			}
 		})
 	})
 	mb.Start(session, nil)
-	mb.SetString(old)
+	mb.SetString(initial)
 	mb.Editor().MoveCursorEndOfFile()
 }
 
-func renameTargetTo(t renameTarget, newName string) {
+// nameRetryNote is added to the prompt of a name that is asked for again
+// because the name that was typed contained the name separator ("."), so
+// that the reason stays visible while the user types.
+func nameRetryNote(retry bool) string {
+	if !retry {
+		return ""
+	}
+	return fmt.Sprintf(" (no %q)", workspace.NameSeparator)
+}
+
+// renameTargetTo renames t and reports the result in the echo area. The
+// error is returned too, so that a prompt can ask again when the name
+// contained "." (errors.Is(err, workspace.ErrNameSeparator)).
+func renameTargetTo(t renameTarget, newName string) error {
 	newName = strings.TrimSpace(newName)
 	var err error
 	newQualified := newName
@@ -249,9 +272,10 @@ func renameTargetTo(t renameTarget, newName string) {
 	}
 	if err != nil {
 		gecore.Echo.AddText("⚠" + err.Error()).WithStyle(theme.ColorEchoRed)
-		return
+		return err
 	}
 	gecore.Echo.AddText(fmt.Sprintf("Renamed %s to %s", t.name, newQualified))
+	return nil
 }
 
 // ----------------------------------------------------------------------
@@ -313,7 +337,7 @@ func runWorkspaceScope(ctx context.Context, args []string) (bool, error) {
 	if w == nil {
 		return true, nil
 	}
-	fields := strings.Fields(commandArgText(args, "workspace-scope", "set-workspace-scope"))
+	fields := strings.Fields(commandArgText(args, "workspace-set-scope", "workspace-scope", "set-workspace-scope"))
 	switch len(fields) {
 	case 0:
 		gecore.Echo.AddText(describeWorkspaceScope(w))

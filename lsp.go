@@ -342,27 +342,48 @@ func (s lspService) Definition(eb *editbuffer.EditBuffer, pos editbuffer.RowsPos
 }
 
 func (s lspService) Complete(eb *editbuffer.EditBuffer, pos editbuffer.RowsPos, done func([]editorleaf.CompletionItem, error)) {
+	s.CompleteTriggered(eb, pos, "", done)
+}
+
+// CompleteTriggered implements editorleaf.CompletionTriggerer.
+func (s lspService) CompleteTriggered(eb *editbuffer.EditBuffer, pos editbuffer.RowsPos, trigger string, done func([]editorleaf.CompletionItem, error)) {
 	m, b, ok := s.managerOf(eb)
 	if !ok {
 		done(nil, errNoLanguageServer)
 		return
 	}
-	m.Completion(b, lsp.Pos{Row: pos.RowIndex, Col: pos.ColIndex}, func(items []lsp.CompletionItem, err error) {
+	m.CompletionTriggered(b, lsp.Pos{Row: pos.RowIndex, Col: pos.ColIndex}, trigger, func(items []lsp.CompletionItem, err error) {
 		out := make([]editorleaf.CompletionItem, len(items))
 		for i, it := range items {
 			out[i] = editorleaf.CompletionItem{
-				Label:  it.Label,
-				Kind:   it.Kind,
-				Detail: it.Detail,
-				Filter: it.FilterText,
-				Edit:   toEditorleafEdit(it.Edit),
+				Label:         it.Label,
+				Kind:          it.Kind,
+				Detail:        it.Detail,
+				Filter:        it.FilterText,
+				Edit:          toEditorleafEdit(it.Edit),
+				Documentation: it.Documentation,
 			}
 			for _, a := range it.Additional {
 				out[i].Additional = append(out[i].Additional, toEditorleafEdit(a))
 			}
+			if it.Resolvable {
+				it := it
+				out[i].Resolve = func(done func(string, error)) {
+					m.ResolveCompletion(b, it, done)
+				}
+			}
 		}
 		done(out, err)
 	})
+}
+
+// CompletionTriggerCharacters implements editorleaf.CompletionTriggerer.
+func (s lspService) CompletionTriggerCharacters(eb *editbuffer.EditBuffer) []string {
+	m, b, ok := s.managerOf(eb)
+	if !ok {
+		return nil
+	}
+	return m.CompletionTriggerCharacters(b)
 }
 
 func toEditorleafEdit(e lsp.TextEdit) editorleaf.TextEdit {

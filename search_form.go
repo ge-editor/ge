@@ -34,6 +34,7 @@ import (
 const (
 	fieldSearch  = 0
 	fieldReplace = 1
+	fieldPattern = 2
 )
 
 // The conditions are kept for the next search.

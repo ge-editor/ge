@@ -1,7 +1,8 @@
 // ge/lsp_picker.go
 //
-// The list picker shared by completion and references: a minibuffer in which
-// the user types a filter, a popup menu listing what matches, Enter to choose.
+// The list picker of references and the other language lists: a minibuffer
+// in which the user types a filter, a popup menu listing what matches, Enter
+// to choose. (Completion has its own, at the cursor: lsp_completion.go.)
 // It is built like the buffer switcher (C-x C-b), and cancelling (C-g) is
 // handled by the same machinery as there.
 

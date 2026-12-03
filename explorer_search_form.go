@@ -74,10 +74,11 @@ func startExplorerSearchForm(ex *explorerleaf.ExplorerLeaf) {
 
 	options := func() explorerleaf.SearchOptions {
 		return explorerleaf.SearchOptions{
-			Text:      string(mb.FieldBytes(fieldSearch)),
-			MatchCase: cond.matchCase,
-			WholeWord: cond.wholeWord,
-			Regex:     cond.regex,
+			Text:        string(mb.FieldBytes(fieldSearch)),
+			MatchCase:   cond.matchCase,
+			WholeWord:   cond.wholeWord,
+			Regex:       cond.regex,
+			FilePattern: string(mb.FieldBytes(fieldPattern)),
 		}
 	}
 	empty := func(o explorerleaf.SearchOptions) bool {
@@ -177,14 +178,18 @@ func startExplorerSearchForm(ex *explorerleaf.ExplorerLeaf) {
 
 	// The history of the fields is that of the search form of the editor.
 	history := searchHistory()
-	var walkers [2]historyWalker
-	var lastSearch, recordedSearch string
+	var walkers [3]historyWalker
+	var lastSearch, recordedSearch, recordedPattern string
 	recordSearch := func(text string) {
-		if text == "" || text == recordedSearch {
-			return // do not write the file at every C-s
+		if text != "" && text != recordedSearch {
+			recordedSearch = text
+			addSearchHistory(history, searchHistoryOwner, text)
 		}
-		recordedSearch = text
-		addSearchHistory(history, searchHistoryOwner, text)
+		pattern := string(mb.FieldBytes(fieldPattern))
+		if pattern != "" && pattern != recordedPattern {
+			recordedPattern = pattern
+			addSearchHistory(history, filePatternHistoryOwner, pattern)
+		}
 	}
 	recall := func(field int, older bool) {
 		current := string(mb.FieldBytes(field))
@@ -278,11 +283,10 @@ func startExplorerSearchForm(ex *explorerleaf.ExplorerLeaf) {
 		{
 			text: func() string { return "Scope: " + sm.Scope().String() },
 			toggle: func() {
-				if sm.Scope() == pathscope.Current {
-					sm.SetScope(pathscope.Workspaces)
-				} else {
-					sm.SetScope(pathscope.Current)
-				}
+				// current -> workspaces -> all -> current: every kind
+				// (all is every open workspace, the default one
+				// included; workspaces leaves it out).
+				sm.SetScope(nextScope(sm.Scope()))
 				lastOpts = explorerleaf.SearchOptions{} // search again, there
 				runSearch(true)
 			},
@@ -290,7 +294,7 @@ func startExplorerSearchForm(ex *explorerleaf.ExplorerLeaf) {
 	}}
 
 	session := editorleaf.NewFormSession(
-		[]string{"Search: ", "Replace: "},
+		[]string{"Search: ", "Replace: ", "File Pattern (+/-): "},
 		func(field int, km *keychord.RootNode, miniEditor *editorleaf.Editorleaf) {
 			KeysetMinibufferCommon(km, miniEditor)
 
@@ -339,4 +343,16 @@ func explorerSearchUsage(replace bool) []string {
 		"Enter/C-j:newline",
 		"C-g:close",
 	}
+}
+
+// nextScope is the kind after k when the Scope option is switched:
+// current -> workspaces -> all -> current.
+func nextScope(k pathscope.Kind) pathscope.Kind {
+	switch k {
+	case pathscope.Current:
+		return pathscope.Workspaces
+	case pathscope.Workspaces:
+		return pathscope.All
+	}
+	return pathscope.Current
 }

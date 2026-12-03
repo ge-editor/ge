@@ -65,7 +65,7 @@ func (l *popupmenuLayer) Name() string { return "popupmenu" }
 
 func (l *popupmenuLayer) Active() bool {
 	pm := manager.CurrentPopupmenu()
-	return pm != nil && pm.IsVisible()
+	return pm != nil && pm.IsVisible() && pm.KeysEnabled()
 }
 
 func (l *popupmenuLayer) Exclusive() bool { return false }
