@@ -42,6 +42,37 @@ var lastSearchConditions struct {
 	matchCase, wholeWord, regex bool
 }
 
+// searchFormState is what a search form had when it was left: the texts of
+// its fields and whether Replace was on. The form starts with it the next
+// time (the conditions are kept apart, in lastSearchConditions).
+type searchFormState struct {
+	fields  [3]string // fieldSearch, fieldReplace, fieldPattern
+	replace bool
+}
+
+// lastSearchForm is the state of the search form of the editor.
+var lastSearchForm searchFormState
+
+// remember records the first n fields of the open form and Replace. The
+// fields cannot be read any more once the form is closed, so it is called
+// after every key.
+func (s *searchFormState) remember(mb *editorleaf.MinibufferManagerStruct, n int, replace bool) {
+	for i := 0; i < n; i++ {
+		s.fields[i] = string(mb.FieldBytes(i))
+	}
+	s.replace = replace
+}
+
+// restore writes the first n fields into the form that was just started, the
+// cursor at the end of each.
+func (s *searchFormState) restore(mb *editorleaf.MinibufferManagerStruct, n int) {
+	for i := 0; i < n; i++ {
+		if s.fields[i] != "" {
+			mb.SetFieldStringAtEnd(i, s.fields[i])
+		}
+	}
+}
+
 func checkbox(on bool, label string) string {
 	if on {
 		return "▣" + label
@@ -67,7 +98,7 @@ func startSearchForm(editor *editorleaf.Editorleaf) {
 	editor.BeginSearch()
 
 	cond := lastSearchConditions
-	replace := false
+	replace := lastSearchForm.replace
 	var lastOpts search.Options
 	var debounce *time.Timer
 
@@ -199,6 +230,7 @@ func startSearchForm(editor *editorleaf.Editorleaf) {
 			text: func() string { return checkbox(replace, "Replace") },
 			toggle: func() {
 				replace = !replace
+				lastSearchForm.replace = replace
 				mb.SetFieldHidden(fieldReplace, !replace)
 				gecore.Echo.SetUsage(searchUsage(replace)...) // the keys differ
 			},
@@ -239,9 +271,9 @@ func startSearchForm(editor *editorleaf.Editorleaf) {
 		},
 	)
 	session.OptionKeys = row.keys(mb, bindFormKeys)
-	session.Usage = searchUsage(false)
+	session.Usage = searchUsage(replace)
 	session.Header = func() string { return row.header(mb.OptionFocused()) }
-	session.SetHidden(fieldReplace, true)
+	session.SetHidden(fieldReplace, !replace)
 
 	mb.Start(session, func(result keychord.KeyDispatchTransition) {
 		if !mb.IsActive() {
@@ -251,9 +283,20 @@ func startSearchForm(editor *editorleaf.Editorleaf) {
 			recordSearch(lastSearch)
 			return
 		}
+		lastSearchForm.remember(mb, 2, replace)
 		lastSearch = string(mb.FieldBytes(fieldSearch))
 		runSearch(false)
 	})
+
+	// The form as it was left. Its text is searched for again at once; when
+	// the last results of this view are of the same search, they are
+	// refreshed instead of being overlapped by the same results.
+	lastSearchForm.restore(mb, 2)
+	lastSearch = string(mb.FieldBytes(fieldSearch))
+	if lastSearch != "" {
+		editor.ResumeSearch(options())
+		runSearch(true)
+	}
 }
 
 // searchUsage is what the echo line shows while the search form is open: the

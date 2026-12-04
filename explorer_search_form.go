@@ -37,6 +37,9 @@ import (
 //	Alt+p/n         older / newer text of the history of this field
 //	Ctrl+G          close the form; the result tree stays, and the keys go to it
 //
+// The form opens as it was left: the texts of its fields, Replace on or off,
+// and the conditions (lastExplorerSearchForm, lastExplorerSearchConditions).
+//
 // The row of options (Replace, Match Case, Whole word, Use Regex, Scope):
 // with the focus on it, Left/Right (C-b/C-f) choose an option and Space
 // switches it. Scope: current workspace / all workspaces.
@@ -45,6 +48,10 @@ import (
 var lastExplorerSearchConditions struct {
 	matchCase, wholeWord, regex bool
 }
+
+// lastExplorerSearchForm is the state of the search form of the explorer
+// (see searchFormState).
+var lastExplorerSearchForm searchFormState
 
 // startExplorerSearch is what Ctrl+S calls in the explorer: it shows the
 // Search mode and opens the form.
@@ -64,7 +71,7 @@ func startExplorerSearchForm(ex *explorerleaf.ExplorerLeaf) {
 	}
 
 	cond := lastExplorerSearchConditions
-	replace := false
+	replace := lastExplorerSearchForm.replace
 	var lastOpts explorerleaf.SearchOptions
 	var debounce *time.Timer
 
@@ -273,6 +280,7 @@ func startExplorerSearchForm(ex *explorerleaf.ExplorerLeaf) {
 			text: func() string { return checkbox(replace, "Replace") },
 			toggle: func() {
 				replace = !replace
+				lastExplorerSearchForm.replace = replace
 				mb.SetFieldHidden(fieldReplace, !replace)
 				gecore.Echo.SetUsage(explorerSearchUsage(replace)...) // the keys differ
 			},
@@ -310,9 +318,9 @@ func startExplorerSearchForm(ex *explorerleaf.ExplorerLeaf) {
 		},
 	)
 	session.OptionKeys = row.keys(mb, bindFormKeys)
-	session.Usage = explorerSearchUsage(false)
+	session.Usage = explorerSearchUsage(replace)
 	session.Header = func() string { return row.header(mb.OptionFocused()) }
-	session.SetHidden(fieldReplace, true)
+	session.SetHidden(fieldReplace, !replace)
 
 	mb.Start(session, func(result keychord.KeyDispatchTransition) {
 		if !mb.IsActive() {
@@ -321,9 +329,23 @@ func startExplorerSearchForm(ex *explorerleaf.ExplorerLeaf) {
 			recordSearch(lastSearch)
 			return
 		}
+		lastExplorerSearchForm.remember(mb, 3, replace)
 		lastSearch = string(mb.FieldBytes(fieldSearch))
 		runSearch(false)
 	})
+
+	// The form as it was left. The result tree that is shown is kept when it
+	// is of the same search (its rows, where the selection is); otherwise
+	// the text is searched for again.
+	lastExplorerSearchForm.restore(mb, 3)
+	lastSearch = string(mb.FieldBytes(fieldSearch))
+	if o := options(); !empty(o) {
+		if r := sm.Result(); r != nil && r.Options() == o {
+			lastOpts = o
+		} else {
+			runSearch(true)
+		}
+	}
 }
 
 // explorerSearchUsage is what the echo line shows while the form is open

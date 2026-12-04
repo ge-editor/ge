@@ -221,11 +221,8 @@ func postGitUpdate() {
 	// marks are published before this, so a pane that took the generation
 	// before it read the old marks sees a new one in the next frame.
 	screen.ForceRedraw()
-	defer func() { _ = recover() }() // the screen may be closing
-	select {
-	case screen.Get().EventQ() <- tcell.NewEventInterrupt(gitMarker):
-	default: // the queue is full: the events in it are drawn anyway
-	}
+	// Dropped when the queue is full: the events in it are drawn anyway.
+	screen.Get().Post(tcell.NewEventInterrupt(gitMarker))
 }
 
 // computeGit makes the result for the text lines (nil: the text did not

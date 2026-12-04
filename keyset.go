@@ -94,7 +94,7 @@ func init() {
 	// Bind.DoAlso
 	rootKey.Bind("Ctrl+L").DoAlso(func() {
 		// overlay.OverlayManager().Draw()
-		screen.Get().EventQ() <- tcell.NewEventResize(screen.Get().Size())
+		screen.Get().Post(tcell.NewEventResize(screen.Get().Size()))
 	})
 
 	rootKey.Bind("Ctrl+Z").Do(func() { screen.Get().Suspend() })
@@ -151,12 +151,13 @@ func init() {
 	})
 	// Toggle maximize active view
 	rootKey.Bind("Ctrl+X", "9").Do(func() {
-		width, _ := screen.Get().Size()
-		w := min(float32(width)*0.90, 128)
-		r := w / float32(width)
-		// r := float32(w) / float32(width)
-		tree.GetActiveTree().ToggleMaximizeActive(r)
-		// tree.GetActiveTree().ToggleMaximizeActive(0.90)
+		/*
+			width, _ := screen.Get().Size()
+			w := min(float32(width)*0.90, 128)
+			r := w / float32(width)
+			tree.GetActiveTree().ToggleMaximizeActive(r)
+		*/
+		tree.GetActiveTree().ToggleMaximizeActive(0.90)
 	})
 
 	// Cycle through views (C-x o)

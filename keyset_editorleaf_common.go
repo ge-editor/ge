@@ -21,7 +21,7 @@ func KeysetEditorleafCommon(editorKey *keychord.RootNode, editor *editorleaf.Edi
 	editorKey.Bind("Ctrl+L").Do(func() {
 		editor.Recenter()
 		// overlay.OverlayManager().Draw()
-		screen.Get().EventQ() <- tcell.NewEventResize(screen.Get().Size())
+		screen.Get().Post(tcell.NewEventResize(screen.Get().Size()))
 		gecore.Echo.AddText("")
 	})
 

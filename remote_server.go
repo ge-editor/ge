@@ -75,18 +75,20 @@ func submitRemote(req remote.Request) remote.Response {
 	}
 }
 
-func postRemoteEvent() (ok bool) {
-	// EventQ is closed by Fini: a request while ge quits must not panic.
-	defer func() {
-		if recover() != nil {
-			ok = false
+func postRemoteEvent() bool {
+	// Post does not wait: try again while the queue is full, for two
+	// seconds. (Post drops the event while the terminal is given away, so
+	// that tcell has room in the queue when it takes it again, and once ge
+	// quits.)
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		if screen.Get().Post(tcell.NewEventInterrupt(remoteMarker)) {
+			return true
 		}
-	}()
-	select {
-	case screen.Get().EventQ() <- tcell.NewEventInterrupt(remoteMarker):
-		return true
-	case <-time.After(2 * time.Second):
-		return false
+		if time.Now().After(deadline) {
+			return false
+		}
+		time.Sleep(20 * time.Millisecond)
 	}
 }
 

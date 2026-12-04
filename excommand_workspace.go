@@ -24,9 +24,26 @@ import (
 type completingCommand struct {
 	Command
 	Complete func(input string) []string
+
+	// Continue, if set, reports the candidates that take more words: Enter
+	// on one of them lists its own candidates instead of running the
+	// command (excommand.ArgContinuer).
+	Continue func(arg string) bool
+
+	// Confirm makes Enter on a candidate only write it into the input;
+	// Enter again runs the command (excommand.ArgConfirmer).
+	Confirm bool
 }
 
 func (c *completingCommand) CompleteArgs(input string) []string { return c.Complete(input) }
+
+// ContinueArg implements excommand.ArgContinuer.
+func (c *completingCommand) ContinueArg(arg string) bool {
+	return c.Continue != nil && c.Continue(arg)
+}
+
+// ConfirmArg implements excommand.ArgConfirmer.
+func (c *completingCommand) ConfirmArg() bool { return c.Confirm }
 
 func init() {
 	excommand.RegisterGlobal(&Command{
@@ -68,6 +85,9 @@ func init() {
 			Run: runWorkspaceRename,
 		},
 		Complete: completeRenameTargets,
+		// A target is followed by the new name ("ge.main " + NEWNAME); Enter
+		// without it asks for the name.
+		Continue: func(string) bool { return true },
 	})
 
 	excommand.RegisterGlobal(&completingCommand{
@@ -79,6 +99,10 @@ func init() {
 			Run: runWorkspaceScope,
 		},
 		Complete: completeWorkspaceScope,
+		// A feature is followed by its value ("mark" -> "mark all"); a
+		// chosen value is run by Enter again.
+		Continue: func(arg string) bool { return pathscope.Feature(arg).Known() },
+		Confirm:  true,
 	})
 }
 
@@ -380,7 +404,9 @@ func setWorkspaceScope(w *workspace.Workspace, f pathscope.Feature, value string
 
 // completeWorkspaceScope completes the argument. The first word is a feature
 // or a value for the default; after a feature comes its value. The candidates
-// are whole arguments ("mark all").
+// are whole arguments ("mark all"). Enter on a feature lists its values
+// (completingCommand.Continue), led by the feature alone, which shows its
+// scope.
 func completeWorkspaceScope(input string) []string {
 	first, rest, hasSpace := strings.Cut(strings.TrimLeft(input, " \t"), " ")
 	var items []string
@@ -401,6 +427,9 @@ func completeWorkspaceScope(input string) []string {
 		return nil
 	}
 	rest = strings.TrimSpace(rest)
+	if rest == "" {
+		items = append(items, first)
+	}
 	for _, v := range scopeValues() {
 		if rest == "" || utils.ContainsOrderedAllCharacters(v, rest) {
 			items = append(items, first+" "+v)

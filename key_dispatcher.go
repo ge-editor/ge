@@ -34,7 +34,24 @@ var (
 // The signature is intentionally kept as a single tcell.EventKey argument.
 // Keyboard macro replay uses this function as its dispatch callback.
 func dispatch(ev tcell.EventKey) {
+	leaveModeOverMinibuffer(ev)
 	gecore.KeyLayerManager().Dispatch(ev, onKeyStatus)
+}
+
+// leaveModeOverMinibuffer leaves a mode that takes the keys before the
+// minibuffer (mode.InputOverMinibuffer) when ev passes through it
+// (mode.PassThrough), before the layers see ev: the minibuffer layer then
+// gets ev as if the mode had not been there. (The mode layer comes after the
+// minibuffer layer, so it cannot send ev back to it.)
+func leaveModeOverMinibuffer(ev tcell.EventKey) {
+	cur := modeManager.CurrentMode()
+	o, ok := cur.(mode.InputOverMinibuffer)
+	if !ok || !o.OverMinibuffer() {
+		return
+	}
+	if p, ok := cur.(mode.PassThrough); ok && p.PassThrough(ev) {
+		modeManager.Cancel()
+	}
 }
 
 // onKeyStatus updates the echo line with the current key sequence.

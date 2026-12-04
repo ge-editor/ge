@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/gdamore/tcell/v3"
@@ -28,6 +29,18 @@ func KeysetEditorleaf(km *keychord.RootNode, editor *editorleaf.Editorleaf) {
 	KeysetEditorleafCommon(km, editor)
 
 	km.Bind("Enter").Do(editor.Autoindent)
+
+	// Folding (editorleaf/fold.go): C-c @, as hideshow and outline-minor-mode
+	// of Emacs. Also ESC x fold-*.
+	km.Bind("Ctrl+C", "@", "Ctrl+C").Do(editor.FoldToggle)
+	km.Bind("Ctrl+C", "@", "Ctrl+H").Do(editor.FoldHide)
+	km.Bind("Ctrl+C", "@", "Backspace").Do(editor.FoldHide) // a terminal may send C-h as BS
+	km.Bind("Ctrl+C", "@", "Ctrl+S").Do(editor.FoldShow)
+	km.Bind("Ctrl+C", "@", "Ctrl+T").Do(editor.FoldHideAll)
+	km.Bind("Ctrl+C", "@", "Ctrl+A").Do(editor.FoldShowAll)
+	for n := 1; n <= 9; n++ {
+		km.Bind("Ctrl+C", "@", strconv.Itoa(n)).Do(func() { editor.FoldLevel(n) })
+	}
 
 	// Quick open (after Ctrl+P of VS Code): files, and @name for the
 	// definitions of this file type. See quickopen.go.

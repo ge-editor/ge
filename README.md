@@ -44,7 +44,7 @@ flowchart TD
     R2 --> E3[Editor Leaf]
 ```
 
-The diagram illustrates the concepts; Explorer is currently in implementation testing.
+The diagram illustrates the concepts.
 
 ## Features
 
@@ -56,10 +56,13 @@ The diagram illustrates the concepts; Explorer is currently in implementation te
 - Syntax highlighting:
   - Go
   - JavaScript (`.js`, `.mjs`, `.cjs`, `.jsx`)
+  - HTML (`.html`, `.htm`, `.xhtml`; the code of `<script>` as JavaScript)
   - Markdown (without inline elements)
+  - Org (`.org`, in every build: no tree-sitter)
 - Search prompt with interactive searching
 - Find file starts in the directory most recently used by that workspace, displays the home directory as `~`, and expands `~` and `~user` when opening files
 - Match brackets, toggle comments on the marked region, and open URLs from the editor
+- Folding: hide a function, a Markdown section, ... behind its first row (`C-c @`)
 - Case selection can be deleted while keeping the selected text in the kill buffer
 - Extended commands, including shell-command integration
 - Language Server Protocol (LSP) support for language modes that provide a server
@@ -72,7 +75,7 @@ The diagram illustrates the concepts; Explorer is currently in implementation te
 - Multiple workspaces and RootTrees
 - Split and rearrange views
 - Save and restore workspace layouts, including each view's file and cursor position
-- Save and restore per-file cursor positions when buffers are closed and reopened
+- Save and restore per-file cursor positions and folds when buffers are closed and reopened
 - Commands to save and rename workspaces and RootTrees
 
 ### Marks and Navigation
@@ -145,28 +148,14 @@ automatic completion ends when no candidate matches the filter.
 
 ### Recent Work
 
-- Add automatic language-server completion with a filterable candidate list and inline documentation.
-- Add Explorer file creation, trash-aware deletion, and copying of selected paths; add file-name matching to the Explorer search.
-- Add workspace and RootTree creation/deletion from the switch menu, with confirmation for destructive actions.
-- Improve workspace startup from a directory by offering its saved workspace file, and keep directory workspaces separate from the default workspace.
-- Add JavaScript syntax highlighting and Language Server Protocol support through `typescript-language-server`, including a command to install its tools.
-- Make buffer closing workspace-specific: other workspaces that show the same buffer keep it, and each workspace returns to its own previous buffer or an unnamed buffer.
-- Start Find file in the directory last opened through Find file in that workspace; show file names with their directories in the buffer list.
-- Simplify the workspace switch menu to aligned workspace and RootTree names.
-- Add `--exe-name` to choose the name used for settings, state, and log files.
-- Add Language Server Protocol support (hover, go to definition, completion, references, rename, symbols, formatting, code actions, diagnostics), starting with `gopls` for Go.
-- Rework search into a multi-line form with Replace, Match Case, Whole word, and Regex options. Results follow edits, stay after the search ends, and replace-all is a single undo step.
-- Add multiple cursors (`ESC-x multiple-cursors`).
-- Add a PathScope (`all`, `workspaces`, `current`) to limit the Mark list, the recent-file list and the explorer's file list and search, with `workspace-set-scope` to save it per workspace.
-- Add `recent-open` to reopen recently opened files.
-- Detect files changed on disk by other programs, with `reload-file` and a confirmation before overwriting.
-- Show the cursor row, marks, and trailing whitespace with background colors instead of an underline. Show the state and keys of a mode in the echo line.
-- Add indent and outdent of a region (`C-x >`, `C-x <`) and word deletion (`Shift-Backspace`, `Shift-Delete`).
-- Add `C-x C-o` to switch views by label, and list buffers most recently used first.
-- Add `go-install-tools` for Go buffers and an interactive shell that keeps your shell's startup files.
-- Add bracket matching, comment-region toggling, URL opening, and deletion of case selections.
-- Improve Find file completion for `.` and `..`, start it in the current directory, and support home-directory paths.
-- Explorer leaf is in the implementation testing phase.
+- Add Org mode with syntax highlighting, folding, outline and list editing, tables and formulas, links, export, and agenda commands.
+- Add folding for language-provided ranges, including Go and Markdown, and save per-file folds with cursor positions.
+- Add HTML syntax highlighting, including JavaScript inside `<script>` elements.
+- Preserve search form values and explorer search state when reopening them; refresh matching results as text changes.
+- Detect files deleted outside ge and retain their buffer contents until they are saved or the files return.
+- Improve extended-command completion for workspace scope and rename commands.
+- Gray out ignored files and directories in Explorer using Git ignore rules.
+- Improve external-change handling, redraw event posting, shell commands, and key dispatch across minibuffer modes.
 
 ### Planned Features
 
@@ -186,11 +175,6 @@ automatic completion ends when no candidate matches the filter.
 
 - Language package support for file types
 
-**Additional features**
-
-- Limited Org-mode support
-- Explorer leaf
-
 ### Not Planned (Currently)
 
 The following features are not currently planned:
@@ -201,7 +185,6 @@ The following features are not currently planned:
   - Custom functionality can be implemented directly in the `ge` package using `keyset_foo.go` files, including features that might otherwise be provided by a macro language or plugin system.
 - **Built-in Terminal**
   - Can be implemented as an additional leaf.
-- **Code Folding**
 
 ## Installation
 
@@ -308,13 +291,15 @@ ge DIR                           # Load DIR/<dirname>.ge-workspace after a y/n, 
 Use `ESC-x` to run these commands:
 
 - `workspace-save [FILE]` saves the current workspace, to `FILE` if given (an existing file is only overwritten after a y/n confirmation). Without `FILE`, it saves to the workspace's current file; if none was chosen yet, ge asks for one.
-- `workspace-set-scope [FEATURE] [all|workspaces|current|inherit]` shows or sets the PathScope of the current workspace (see "Mark list scope"). `workspace-set-scope current` sets the default of the workspace, `workspace-set-scope mark all` sets one feature, and `inherit` removes an entry. The setting is saved in the workspace file.
-- `workspace-or-roottree-rename [TARGET] [NEWNAME]` renames a workspace (`TARGET` is `workspace-name`) or a RootTree (`workspace-name.roottreename`). Without `NEWNAME`, ge asks for it, starting from the old name. Without `TARGET`, it renames the current workspace. When several workspaces have the name, the current one is used.
+- `workspace-set-scope [FEATURE] [all|workspaces|current|inherit]` shows or sets the PathScope of the current workspace (see "Mark list scope"). `workspace-set-scope current` sets the default of the workspace, `workspace-set-scope mark all` sets one feature, and `inherit` removes an entry. In the `ESC x` popup, choosing a feature lists its values (the first item, the feature alone, shows its scope), and choosing a value only writes it into the input: press Enter again to run it. The setting is saved in the workspace file.
+- `workspace-or-roottree-rename [TARGET] [NEWNAME]` renames a workspace (`TARGET` is `workspace-name`) or a RootTree (`workspace-name.roottreename`). Without `NEWNAME`, ge asks for it, starting from the old name. Choosing a target in the `ESC x` popup writes it into the input, so `NEWNAME` can be typed after it. Without `TARGET`, it renames the current workspace. When several workspaces have the name, the current one is used.
 - Files given on the command line are not part of the restored layout: the first one is opened in the active view.
 
 ### Cursor positions
 
-For regular files, ge saves the cursor position when a buffer is closed and restores it when the file is opened again. When a workspace is restored, its saved cursor positions take precedence for files in its layout. A `+LINE` or `+LINE:COLUMN` command-line position sets the starting position for the file opened from that command-line argument.
+For regular files, ge saves the cursor position and the folded ranges when a buffer is closed (and when ge quits) and restores them when the file is opened again. When a workspace is restored, its saved cursor positions take precedence for files in its layout. A `+LINE` or `+LINE:COLUMN` command-line position sets the starting position for the file opened from that command-line argument; the ranges folded over it are opened.
+
+The state of each file is a small file of its own in the `views` directory of the state directory (`~/.local/state/ge/views/` on Linux). The rows are recorded with a hash of their text, so a file changed by another program gets its folds back on the rows that moved, and loses the ones whose rows are gone. The states not saved for 90 days, and the oldest beyond 1000, are removed. The cursor positions saved by earlier versions in `state.json` are still read, and are moved to the new files as they are saved.
 
 ## Marks
 
@@ -389,7 +374,7 @@ For example, select a region by setting the mark with `C-space` and moving the c
 
 Find file (`C-x C-f`) starts with the directory of the last file opened through
 Find file in the current workspace. Before one is opened, it uses the active
-file directory, then the workspace’s first directory, then the current working
+file directory, then the workspace's first directory, then the current working
 directory. The starting path ends with a separator, so the next text narrows
 entries in that directory. The home
 directory is displayed as `~`; `~user` names another user's home directory.
@@ -487,7 +472,7 @@ or `..`.
 |---|---|
 | `C-s` | Open the search form. If results of earlier searches remain, ge first asks whether to clear them `[y/n]`; otherwise the new results overlap the old ones |
 
-The form has the fields `Search` and `Replace` (the latter only while Replace is on). Both may have several rows. The results are updated as you type and stay after the form closes. `Enter` types a newline in a field.
+The form has the fields `Search` and `Replace` (the latter only while Replace is on). Both may have several rows. The results are updated as you type and stay after the form closes. `Enter` types a newline in a field. The form opens as it was left: the texts of `Search` and `Replace`, Replace on or off, and the conditions (Match Case, Whole word, Use Regex); the text is searched for again at once (the same results of the last search are refreshed, not overlapped). The search form of the explorer does the same with its fields, and keeps the result tree that is shown when it is of the same search.
 
 | Key (in the form) | Function |
 |---|---|
@@ -535,6 +520,140 @@ The history is kept for the next time (`search_history.json` in the state direct
 Language server operations are also available as `ESC-x` commands; see
 [Language Server Protocol](#language-server-protocol).
 
+### Folding
+
+A range that the language knows (a function or a type of Go, a section of
+Markdown: the ranges of Sticky Scroll) can be folded: its rows are hidden
+behind its first row, which is shown with `...` after it. Every pane folds on
+its own, and keeps its folds while it shows another buffer for a while (they
+are dropped if the buffer changed in the meantime). The cursor goes over
+folded rows; a search, a jump or an edit that brings it into a folded range
+opens the range. The multiple cursors open every range.
+
+| Key | Command | Function |
+|---|---|---|
+| `C-c @ C-c` | `fold-toggle` | Fold the range at the cursor, or open it |
+| `C-c @ C-h` | `fold-hide` | Fold the range at the cursor |
+| `C-c @ C-s` | `fold-show` | Open the range at the cursor and the ranges in it |
+| `C-c @ C-t` | `fold-hide-all` | Fold every outermost range |
+| `C-c @ C-a` | `fold-show-all` | Open every range |
+| `C-c @ 1` ... `9` | `fold-level N` | Show the ranges down to level N; fold the ranges of level N |
+
+The range at the cursor is the range whose first row is the cursor's row, else
+the innermost range the cursor is in.
+
+### Org mode
+
+Org files (`.org`) are colored (headlines by level, TODO keywords, priority,
+tags, timestamps, planning lines, drawers, blocks, lists, tables, emphasis,
+links), Sticky Scroll keeps their headlines, and their headlines, drawers and
+blocks fold. The TODO keywords of `#+TODO:` are used; `#+STARTUP:` folds the
+file when it is opened (`overview`, `content`, `show2levels` ...,
+`showall`, `showeverything`: the default). A file whose `#+STARTUP:` has one
+of these words is always opened so, not with the folds it was left with (see
+Cursor positions); the cursor position is restored, and the ranges that hide
+it are opened.
+
+| Key | Function |
+|---|---|
+| `Tab` (on a headline) | Cycle the subtree: FOLDED, CHILDREN, SUBTREE |
+| `S-Tab` | Cycle the file: OVERVIEW, CONTENTS, SHOW ALL |
+| `C-c C-n` / `C-c C-p` | Next / previous visible headline |
+| `C-c C-f` / `C-c C-b` | Next / previous headline of the same level |
+| `C-c C-u` | Up to the parent headline |
+| `M-Left` / `M-Right` | Promote / demote the headline. In a list: outdent / indent the item (its text aligned with the item before) |
+| `M-S-Left` / `M-S-Right` | Promote / demote the subtree. In a list: the item with its children |
+| `M-Up` / `M-Down` | Move the subtree before / after its sibling (it stays folded). In a list: the item with its children |
+| `M-RET` | A new headline after the subtree, at its level. In a list: a new item after the item (the next number; a checkbox when the item has one) |
+| `M-S-RET` | The same, with the first TODO keyword; in a list, with a checkbox |
+| `C-c C-c` | On a checkbox item: check / uncheck it. On another item: renumber the list and update the statistics. On a headline: set the tags. In a table: align it. On `#+TBLFM:`: compute the formulas |
+| `C-c *` | In a table: compute its formulas |
+| `Tab` / `S-Tab` (in a table) | Align the table and go to the next / previous cell (after the last cell: a new row) |
+| `RET` (in a table) | Align the table and go to the same cell of the next row (after the last row: a new row) |
+| `C-c C-t` | Cycle the TODO keyword (the keywords of `#+TODO:`, then none) |
+| `S-Up` / `S-Down` | On a timestamp: change the year, month, day, hour or minutes (by 5) under the cursor. On a headline: raise / lower the priority (none, B, A / C, none) |
+| `C-c ,` | Set the priority (A-C; nothing removes it) |
+| `C-c C-q` | Set the tags (`a:b` or `a b`); they are aligned to column 77 |
+| `C-c C-s` / `C-c C-d` | Set SCHEDULED / DEADLINE of the entry: `2026-12-10`, `12-10`, `today`, `tomorrow`, `+3d`, `+2w`, `+1m`, `fri`, with an optional time (`fri 10:00`). Nothing removes it |
+| `C-c C-x p` | Set a property of the entry (the drawer is made under the headline); an empty value removes it |
+| `C-c C-o`, `M-o` | Follow the link at the cursor (below). `M-o` off a link opens a URL as in any file |
+| `C-c C-l` | Insert a link at the cursor, or change the link the cursor is on (target, then description) |
+
+Links are `[[target]]` or `[[target][description]]`, and plain URLs:
+
+- `https://...`, `mailto:...`, `doi:...`: opened by the system (`xdg-open`, `open`)
+- `file:notes.org`, `./a.txt`, `/abs/path`, `~/x.org`: opened in the pane, relative
+  to the directory of the file; `::*Heading`, `::#id`, `::42` (a line), `::text`
+  after the path go to that place
+- `*Heading` (a headline title), `#id` (a CUSTOM_ID property), `target`
+  (`<<target>>`, `#+NAME: target`, a headline, the first line with the text):
+  a place in the file
+
+A mark is left where the cursor was, to come back.
+
+As in Org, a link shows only its description (`[[target][description]]`) or
+its target (`[[target]]`): the brackets and the target are hidden, except on
+the row of the cursor, which is shown as it is written so that it can be
+edited. `ESC x org-toggle-link-display` shows the links as they are written
+(in that pane), and again only their descriptions.
+
+Lists are `- `, `+ `, `1. `, `1) ` items, with the checkboxes `[ ]`, `[X]`,
+`[-]`. The ordered lists are renumbered when they change. A checkbox item with
+checkbox children is `[X]` when all of them are checked, `[ ]` when none is,
+`[-]` else; the cookies `[n/m]` and `[n%]` of an item count its children's
+checkboxes, and those of a headline the checkboxes of its text, or else its
+child headlines with a TODO keyword that are done.
+
+Tables are `| a | b |` rows and `|---+---|` rules. Aligning makes every cell of
+a column as wide as the widest (display width: CJK characters take two
+columns), puts the columns that are mostly numbers on the right, and draws a
+rule typed as `|-` across the table.
+
+`#+TBLFM:` lines under a table hold its formulas; `C-c C-c` on them (or `C-c *`
+in the table) computes them and aligns the table. Column formulas (`$4=$2*$3`)
+fill the rows below the first rule; field formulas (`@>$4=vsum(@I..@II-1)`)
+come after them. References: `@N`, `@<`, `@>`, `@-1`, `@I`, `@II` for rows (the
+rules are not counted), `$N`, `$<`, `$>`, `$-1` for columns; ranges `A..B` in
+`vsum`, `vmean`, `vmin`, `vmax`, `vcount`; `abs`, `sqrt`, `exp`, `ln`, `floor`,
+`ceil`, `round(x, n)`, `min`, `max`; `+ - * / ^`. A format follows `;`
+(`%.2f`, `%d`, `f2`). An empty field is 0; what is not a number gives `#ERROR`.
+
+`ESC x org-export-markdown` and `ESC x org-export-html` write the file (as it
+is in the buffer) beside it, as `FILE.md` (GitHub flavored Markdown: tables,
+task lists) or `FILE.html` (a page). They export the headlines with their TODO
+keywords (and their tags in HTML), the text with its emphasis and links, the
+lists, tables, source and example blocks, quotes and fixed-width lines;
+`#+TITLE:` becomes the title (`#+AUTHOR:`, `#+DATE:` under it). They leave out
+the comments, planning lines, drawers and properties, the subtrees tagged
+`:noexport:`, the headlines that begin with `COMMENT`, and the
+`#+BEGIN_EXPORT` blocks of the other format. A link to an `.org` file points to
+its exported file; a link to a headline, a `CUSTOM_ID` or a `<<target>>` to
+its anchor; a link to a picture without a description is the picture.
+
+`ESC x org-agenda` lists the entries of the Org files for the week from today:
+their timestamps (repeaters like `+1w` repeated), SCHEDULED and DEADLINE on
+their days, and on today the deadlines that come within 14 days (or the `-Nd`
+of their timestamp) and what is late (`Sched. 3x:`, `2 d. ago:`). `ESC x
+org-todo-list` lists the entries with a TODO keyword that is not done. Type to
+filter the list; Enter opens the file at the entry (a mark is left where the
+cursor was). The Org files are those under the directories of the workspace's
+scope for `agenda` (the current workspace by default; `ESC x
+workspace-set-scope`), and the Org files that are open, wherever they are
+(also when none is in the scope, and when one is not saved yet); an open file
+is read from its buffer.
+
+The export follows the settings of the file, with the defaults of Org:
+`#+OPTIONS:` `toc:` (a table of contents; `t`, `nil` or a depth), `num:` (section
+numbers), `H:` (the levels that are headlines, 3; deeper ones are list items),
+`todo:`, `tags:`, `pri:` (nil), `p:` (the planning lines, nil), `prop:` (the
+property drawers, nil), `author:`, `date:`, `title:`, `*:` (emphasis);
+`#+SELECT_TAGS:` (`export`: when a headline has one, only those subtrees) and
+`#+EXCLUDE_TAGS:` (`noexport`). In Markdown the links to headlines point to
+the anchors GitHub makes from their text.
+
+`Tab` elsewhere and the folding keys (`C-c @ ...`) work as in any file.
+Org files are indented with spaces, with tabs of 8 columns.
+
 ### Multiple cursors
 
 Start with `ESC-x multiple-cursors`. While defining, the other keys move the real cursor as usual.
@@ -581,6 +700,12 @@ Start with `ESC-x multiple-cursors`. While defining, the other keys move the rea
 | `Alt+;` | Toggle comments on the lines between the mark and cursor |
 | `Alt+o` | Open the URL at the cursor; copies it to the kill buffer if no system opener is available |
 | `lsp-goto-definition`, `[F12]` | Jump to the symbol's definition. |
+
+| `Alt+]` | Move to the matching bracket, skipping brackets in code comments and strings when supported by the language mode |
+| `Alt+;` | Toggle comments on the lines between the mark and cursor |
+| `Alt+o` | Open the URL at the cursor; copies it to the kill buffer if no system opener is available |
+| `lsp-goto-definition`, `[F12]` | Jump to the symbol's definition. |
+
 
 ## Remote Control
 

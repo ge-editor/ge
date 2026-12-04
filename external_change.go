@@ -25,7 +25,8 @@ var externalWatcher struct {
 }
 
 // startExternalChangeWatcher starts a goroutine that looks at the file of
-// the active editor every interval. The question "reload?" itself is asked on
+// the active editor every interval (and whether the files of the buffers
+// are still on disk, for the mark of the mode line). The question "reload?" itself is asked on
 // the main loop (see handleExternalChange), so the goroutine only wakes the
 // loop up, and only when there is something to ask.
 func startExternalChangeWatcher(interval time.Duration) {
@@ -39,7 +40,7 @@ func startExternalChangeWatcher(interval time.Duration) {
 		for {
 			select {
 			case <-ticker.C:
-				if externalChangeWaiting() {
+				if refreshDeletedFiles() || externalChangeWaiting() {
 					postExternalChange()
 				}
 			case <-w.stop:
@@ -60,6 +61,16 @@ func stopExternalChangeWatcher() {
 	})
 }
 
+// refreshDeletedFiles looks whether the files of the buffers are still on
+// disk, and reports whether a mode line has to be drawn again (the loop
+// draws after the event that postExternalChange sends). It changes the
+// state of the buffers, so it runs with uiMu held.
+func refreshDeletedFiles() bool {
+	uiMu.Lock()
+	defer uiMu.Unlock()
+	return editorleaf.RefreshDeletedFiles()
+}
+
 // externalChangeWaiting reads the leaf state, so it runs with uiMu held.
 func externalChangeWaiting() bool {
 	uiMu.Lock()
@@ -68,12 +79,9 @@ func externalChangeWaiting() bool {
 }
 
 func postExternalChange() {
-	// EventQ is closed by Fini: a tick while ge quits must not panic.
-	defer func() { _ = recover() }()
-	select {
-	case screen.Get().EventQ() <- tcell.NewEventInterrupt(externalChangeMarker):
-	default: // the loop is busy; the next tick asks again
-	}
+	// Dropped when the loop is busy (the next tick asks again), while the
+	// terminal is given away and while ge quits.
+	screen.Get().Post(tcell.NewEventInterrupt(externalChangeMarker))
 }
 
 // handleExternalChange runs on the main loop (event holds uiMu).
