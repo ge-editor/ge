@@ -284,8 +284,10 @@ func KeysetEditorleaf(km *keychord.RootNode, editor *editorleaf.Editorleaf) {
 				}
 			}
 			// Same layout as recent-open: "file name  directory".
+			// Each row starts with the state of the buffer, as in the mode line.
 			names := make([]string, 0, len(*buffers))
 			dirs := make([]string, 0, len(*buffers))
+			marks := make([]string, 0, len(*buffers))
 			for _, buff := range *buffers {
 				names = append(names, buff.EditBuffer.GetBase())
 				dir := ""
@@ -293,8 +295,9 @@ func KeysetEditorleaf(km *keychord.RootNode, editor *editorleaf.Editorleaf) {
 					dir = filepath.Dir(path)
 				}
 				dirs = append(dirs, dir)
+				marks = append(marks, buff.EditBuffer.StateMark())
 			}
-			return nameDirLines(names, dirs, popupTextWidth())
+			return withStateMarks(marks, nameDirLines(names, dirs, popupTextWidth()-stateMarkWidth))
 		}
 
 		bindPmKeymap := func(km *keychord.RootNode, pm *manager.PopupmenuManagerStruct) {

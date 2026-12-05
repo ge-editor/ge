@@ -355,6 +355,22 @@ func quickOpenFiles() []string {
 	)
 }
 
+// quickOpenStateMarks are the states of the files as the mode line shows them
+// (editbuffer.StateMark) for the open ones, and blanks for the others.
+func quickOpenStateMarks(paths []string) []string {
+	marks := make([]string, len(paths))
+	for i, p := range paths {
+		marks[i] = editbuffer.StateMarkNone
+		if editorleaf.BufferSets == nil {
+			continue
+		}
+		if eb := editorleaf.BufferSets.Find(p); eb != nil {
+			marks[i] = eb.StateMark()
+		}
+	}
+	return marks
+}
+
 // ---- definitions ----
 
 // quickOpenSymbol is a definition and the file it is in.
@@ -514,7 +530,8 @@ func startQuickOpen(editor *editorleaf.Editorleaf) {
 			}
 		} else {
 			shownFiles = quickOpenFilterPaths(files, filter, maxPickerRows)
-			items = recentLines(shownFiles, popupTextWidth())
+			items = withStateMarks(quickOpenStateMarks(shownFiles),
+				recentLines(shownFiles, popupTextWidth()-stateMarkWidth))
 			status = fmt.Sprintf("%d files   @name: definitions of this file type", len(files))
 		}
 		pm.SetItems(items)

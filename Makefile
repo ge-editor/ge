@@ -76,6 +76,7 @@ endif
 .PHONY: build
 build:
 	@echo "Building $(OS) $(BIT)-bit with tags ($(TAG))..."
+	@echo "GOWORK: $$(go env GOWORK)"
 	@mkdir -p $(BUILD_DIR)
 	$(BUILD_FLAGS) go build -tags "$(BUILD_TAG_NAMES)" $(BUILD_OPTIONS) -o $(BUILD_DIR)/$(BINARY_NAME)
 
@@ -89,6 +90,7 @@ endif
 .PHONY: remote
 remote:
 	@echo "Building $(REMOTE_BINARY_NAME) ($(OS) $(BIT)-bit)..."
+	@echo "GOWORK: $$(go env GOWORK)"
 	@mkdir -p $(BUILD_DIR)
 	CGO_ENABLED=0 $(BUILD_FLAGS) go build -trimpath -o $(BUILD_DIR)/$(REMOTE_BINARY_NAME) ./cmd/ge-remote
 

@@ -35,7 +35,6 @@ var (
 )
 
 func ver() string {
-	v := "ge v0.1.26-dev"
 	w := ""
 	if buildTime != "" {
 		w = fmt.Sprintf(" - build %s", buildTime)
@@ -48,7 +47,7 @@ func ver() string {
 		}
 		w = fmt.Sprintf("%s commit %s", w, gitCommit)
 	}
-	return v + w
+	return "ge v0.1.27-dev" + w
 }
 
 func main() {

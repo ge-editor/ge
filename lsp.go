@@ -37,10 +37,12 @@ import (
 	"github.com/ge-editor/editorleaf/buffer"
 	"github.com/ge-editor/editorleaf/diagnostic"
 	"github.com/ge-editor/editorleaf/editbuffer"
+	"github.com/ge-editor/gecore"
 	"github.com/ge-editor/gecore/workspace"
 	"github.com/ge-editor/gelog"
 	"github.com/ge-editor/language/lsp"
 	"github.com/ge-editor/language/lsp/ebadapter"
+	"github.com/ge-editor/theme"
 	"github.com/ge-editor/utils"
 )
 
@@ -52,7 +54,26 @@ var (
 	// from the modes of the buffers seen so far (see lspOpen) and read by
 	// the Managers' Servers callback.
 	lspServers = map[string]lsp.ServerConfig{}
+
+	// lspBuffers are the buffers that are files of ge (added to BufferSets
+	// and not removed yet), with what lspOpen needs to attach them again.
+	lspBuffers = map[*editbuffer.EditBuffer]*lspBuffer{}
+
+	// lspErrors is the last error of each server command (the Command of its
+	// ServerConfig), for ESC x lsp-status; lspErrorShown is the message last
+	// shown in the echo line for it, so that it is shown once.
+	lspErrors     = map[string]string{}
+	lspErrorShown = map[string]string{}
 )
+
+// lspBuffer is what is kept of a buffer for the language servers.
+type lspBuffer struct {
+	// wsID is the workspace the buffer was attached in ("": none yet). It
+	// is attached in the same one again (lspReattach) while it is open.
+	wsID string
+	// remove takes the listeners off the buffer.
+	remove func()
+}
 
 func init() {
 	buffer.OnAppend(lspBufferAdded)
@@ -68,7 +89,20 @@ func init() {
 // lspBufferAdded: a buffer was added to BufferSets (a file was opened).
 // Before the first workspace exists there is nothing to attach to; those
 // buffers are picked up by lspAttachExistingBuffers.
+//
+// A change of the language mode (ESC x language ...) or of the path (Save
+// as) attaches the buffer again: to the server of its new mode, or under its
+// new name.
 func lspBufferAdded(eb *editbuffer.EditBuffer) {
+	if _, ok := lspBuffers[eb]; !ok {
+		removeMode := eb.AddLangModeListener(func() { lspReattach(eb) })
+		removePath := eb.AddPathListener(func() { lspReattach(eb) })
+		lspBuffers[eb] = &lspBuffer{remove: func() {
+			removeMode()
+			removePath()
+		}}
+	}
+
 	ws := workspace.Current()
 	if ws == nil {
 		gelog.Debug("lsp: no workspace yet; the buffer is attached later", "path", eb.GetPath())
@@ -79,10 +113,58 @@ func lspBufferAdded(eb *editbuffer.EditBuffer) {
 
 // lspBufferRemoved: a buffer is being killed.
 func lspBufferRemoved(eb *editbuffer.EditBuffer) {
+	if lb, ok := lspBuffers[eb]; ok {
+		lb.remove()
+		delete(lspBuffers, eb)
+	}
+	lspDetach(eb)
+}
+
+// lspDetach stops synchronizing eb with any language server.
+func lspDetach(eb *editbuffer.EditBuffer) {
 	b := ebadapter.New(eb)
 	for _, m := range lspManagers {
 		m.Close(b) // a no-op for a manager that does not have the buffer
 	}
+}
+
+// lspWorkspaceOf is the workspace eb is attached in, or the current one when
+// it was not attached yet or that workspace was closed.
+func lspWorkspaceOf(eb *editbuffer.EditBuffer) *workspace.Workspace {
+	if lb, ok := lspBuffers[eb]; ok && lb.wsID != "" {
+		if ws := workspace.FindByID(lb.wsID); ws != nil {
+			return ws
+		}
+	}
+	return workspace.Current()
+}
+
+// lspReattach attaches eb again: to the server of its mode as it is now,
+// under its path as it is now, in its workspace (see lspWorkspaceOf). It is
+// also what brings a buffer back after its server exited or its workspace
+// was closed.
+func lspReattach(eb *editbuffer.EditBuffer) {
+	if _, ok := lspBuffers[eb]; !ok {
+		return // not a file of ge (or killed)
+	}
+	lspDetach(eb)
+	if ws := lspWorkspaceOf(eb); ws != nil {
+		lspOpen(ws, eb)
+	}
+}
+
+// lspReportError records the error of a server for ESC x lsp-status, and
+// tells it in the echo line, once for the same message.
+func lspReportError(command string, err error) {
+	msg := err.Error()
+	lspErrors[command] = msg
+	gelog.Error("lsp", "server", command, "err", msg)
+	if lspErrorShown[command] == msg {
+		return
+	}
+	lspErrorShown[command] = msg
+	gecore.Echo.AddText(fmt.Sprintf("Language server %s: %s (ESC x lsp-status)", command, msg)).
+		WithStyle(theme.ColorEchoRed)
 }
 
 // lspAttachExistingBuffers opens the buffers that were created before the
@@ -149,10 +231,14 @@ func lspOpen(ws *workspace.Workspace, eb *editbuffer.EditBuffer) {
 	}
 
 	dir := lspRootFor(ws, path)
+	if lb, ok := lspBuffers[eb]; ok {
+		lb.wsID = ws.ID
+	}
 
 	id := provider.LSPLanguageID()
-	lspServers[id] = provider.LSPServer()
-	gelog.Debug("lsp: open", "path", path, "root", dir, "server", lspServers[id].Command)
+	cfg := provider.LSPServer()
+	lspServers[id] = cfg
+	gelog.Debug("lsp: open", "path", path, "root", dir, "server", cfg.Command)
 
 	mgr, err := lspManagerFor(ws, dir)
 	if err != nil {
@@ -160,9 +246,9 @@ func lspOpen(ws *workspace.Workspace, eb *editbuffer.EditBuffer) {
 		return
 	}
 	if err := mgr.Open(ebadapter.New(eb), id); err != nil && !errors.Is(err, lsp.ErrNoServer) {
-		// Typically: the server binary is not installed. Not worth
-		// interrupting the user; it is in the log.
-		gelog.Error("lsp: open", "path", path, "err", err)
+		// Typically: the server binary is not installed, or its
+		// initialize failed. Told once in the echo line.
+		lspReportError(cfg.Command, err)
 	}
 }
 
@@ -171,11 +257,18 @@ func lspOpen(ws *workspace.Workspace, eb *editbuffer.EditBuffer) {
 // jsconfig.json and package.json are the markers of a JavaScript project.
 var lspProjectMarkers = []string{"go.work", "go.mod", "tsconfig.json", "jsconfig.json", "package.json", ".git"}
 
+// lspWorkspaceMarker joins several projects into one: a go.work above the
+// nearest project root wins over it (see lspProjectRoot).
+const lspWorkspaceMarker = "go.work"
+
 // lspRootFor returns the directory in which the language server for path is
 // started. It never fails: a file always has some directory.
 //
 //  1. The project root nearest to the file, found by walking up from the
-//     file's directory until a directory has a project marker. The walk
+//     file's directory until a directory has a project marker; but a
+//     directory with a go.work above it (within the same bounds) is taken
+//     instead, so that the modules of a Go workspace share one server and
+//     references and rename reach across them. The walk
 //     stops at the deepest directory of ws that contains the file (so a
 //     marker above the workspace's own directory is not taken), and when the
 //     workspace has no such directory it goes as far as the home directory
@@ -216,17 +309,43 @@ func lspRootFor(ws *workspace.Workspace, path string) string {
 
 // lspProjectRoot walks up from start (inclusive) to limit (inclusive; no limit
 // if "") and returns the first directory that has a project marker, or "".
+// When a directory above that one (within the same bounds) has a go.work,
+// that directory is returned instead: the modules of a Go workspace
+// (go.work) are one project for gopls.
 // It does not go to the home directory or above, unless limit is the home
 // directory itself.
 func lspProjectRoot(start, limit string) string {
+	root := lspFindUp(start, limit, lspProjectMarkers)
+	if root == "" || lspHasMarker(root, lspWorkspaceMarker) {
+		return root
+	}
+	if parent := filepath.Dir(root); parent != root && root != limit {
+		if w := lspFindUp(parent, limit, []string{lspWorkspaceMarker}); w != "" {
+			return w
+		}
+	}
+	return root
+}
+
+// lspHasMarker reports whether dir has the file marker.
+func lspHasMarker(dir, marker string) bool {
+	_, err := os.Stat(filepath.Join(dir, marker))
+	return err == nil
+}
+
+// lspFindUp walks up from start (inclusive) to limit (inclusive; no limit if
+// "") and returns the first directory that has one of markers, or "". It
+// does not go to the home directory or above, unless limit is the home
+// directory itself.
+func lspFindUp(start, limit string, markers []string) string {
 	home, _ := os.UserHomeDir()
 
 	for dir := start; ; {
 		if home != "" && dir == home && dir != limit {
 			return ""
 		}
-		for _, marker := range lspProjectMarkers {
-			if _, err := os.Stat(filepath.Join(dir, marker)); err == nil {
+		for _, marker := range markers {
+			if lspHasMarker(dir, marker) {
 				return dir
 			}
 		}
@@ -255,6 +374,7 @@ func lspManagerFor(ws *workspace.Workspace, dir string) (*lsp.Manager, error) {
 		},
 		Dispatch:      editorleaf.DispatchUI,
 		OnDiagnostics: lspOnDiagnostics,
+		OnServerError: lspReportError,
 		Logf: func(format string, args ...any) {
 			gelog.Debug(fmt.Sprintf(format, args...))
 		},
@@ -303,8 +423,20 @@ var errNoLanguageServer = errors.New("No language server for this buffer")
 // lspService implements editorleaf.LanguageService with the Managers.
 type lspService struct{}
 
-// managerOf finds the Manager that synchronizes eb.
+// managerOf finds the Manager that synchronizes eb. A buffer that has none
+// (its server exited, its workspace was closed, it was not attached) is
+// attached again first: a server that went away is started again by the
+// next request.
 func (lspService) managerOf(eb *editbuffer.EditBuffer) (*lsp.Manager, lsp.Buffer, bool) {
+	if m, b, ok := lspFindManager(eb); ok {
+		return m, b, true
+	}
+	lspReattach(eb)
+	return lspFindManager(eb)
+}
+
+// lspFindManager finds the Manager that has eb open.
+func lspFindManager(eb *editbuffer.EditBuffer) (*lsp.Manager, lsp.Buffer, bool) {
 	b := ebadapter.New(eb)
 	for _, m := range lspManagers {
 		if m.Opened(b) {
@@ -379,7 +511,9 @@ func (s lspService) CompleteTriggered(eb *editbuffer.EditBuffer, pos editbuffer.
 
 // CompletionTriggerCharacters implements editorleaf.CompletionTriggerer.
 func (s lspService) CompletionTriggerCharacters(eb *editbuffer.EditBuffer) []string {
-	m, b, ok := s.managerOf(eb)
+	// Asked for every typed character: no attaching again here (managerOf
+	// does that for the requests the user makes).
+	m, b, ok := lspFindManager(eb)
 	if !ok {
 		return nil
 	}

@@ -148,7 +148,7 @@ func (m *multiCursorMode) handleKey(ev tcell.EventKey) (string, keychord.KeyDisp
 		// other keys are the ones bound in bindFinishedKeys.
 		if plain && ev.Key() == tcell.KeyRune && ev.Str() != "" {
 			str := ev.Str()
-			m.editor.EditAtMultiCursors(func() { m.editor.InsertString(str) })
+			m.editor.EditAtMultiCursors(func() { m.editor.TypeString(str) })
 			return "", keychord.DispatchExecuted
 		}
 		return "", keychord.DispatchNotFound

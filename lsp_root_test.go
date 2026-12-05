@@ -88,3 +88,38 @@ func TestLspRootFor(t *testing.T) {
 		t.Errorf("under the home directory: got %q, want %q", got, p("home", "proj"))
 	}
 }
+
+func TestLspRootForGoWork(t *testing.T) {
+	base := t.TempDir()
+	t.Setenv("HOME", filepath.Join(base, "home"))
+	p := func(parts ...string) string { return filepath.Join(append([]string{base}, parts...)...) }
+	ws := func(dirs ...string) *workspace.Workspace { return &workspace.Workspace{Directories: dirs} }
+
+	// Modules joined by a go.work above them: one root for all of them.
+	touch(t, p("dev", "go.work"))
+	touch(t, p("dev", "ge", "go.mod"))
+	touch(t, p("dev", "ge", "main.go"))
+	touch(t, p("dev", "lib", "go.mod"))
+	touch(t, p("dev", "lib", "pkg", "x.go"))
+	for _, f := range []string{p("dev", "ge", "main.go"), p("dev", "lib", "pkg", "x.go")} {
+		if got := lspRootFor(ws(), f); got != p("dev") {
+			t.Errorf("module under go.work: %s: got %q, want %q", f, got, p("dev"))
+		}
+		if got := lspRootFor(ws(p("dev")), f); got != p("dev") {
+			t.Errorf("module under go.work, workspace dev: %s: got %q, want %q", f, got, p("dev"))
+		}
+	}
+
+	// A go.work above the workspace's directory is not taken, as any marker.
+	if got := lspRootFor(ws(p("dev", "ge")), p("dev", "ge", "main.go")); got != p("dev", "ge") {
+		t.Errorf("go.work above the workspace directory: got %q, want %q", got, p("dev", "ge"))
+	}
+
+	// Without a go.work the nearest go.mod stays the root.
+	touch(t, p("solo", ".git")+"/")
+	touch(t, p("solo", "m", "go.mod"))
+	touch(t, p("solo", "m", "x.go"))
+	if got := lspRootFor(ws(), p("solo", "m", "x.go")); got != p("solo", "m") {
+		t.Errorf("no go.work: got %q, want %q", got, p("solo", "m"))
+	}
+}

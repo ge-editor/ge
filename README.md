@@ -116,6 +116,7 @@ Use `ESC-x` to run the language commands:
 | `lsp-workspace-symbol QUERY` | Find workspace symbols matching a query. |
 | `lsp-format` | Format the current buffer with the language server. |
 | `lsp-code-action-quickfix` | List and apply code actions for the cursor or selected region. |
+| `lsp-status` | Show the language server and project root for the current buffer, plus server state. |
 
 Language servers may not implement every operation. Multi-file edits are
 validated and shown for confirmation before application; applied edits remain
@@ -148,14 +149,11 @@ automatic completion ends when no candidate matches the filter.
 
 ### Recent Work
 
-- Add Org mode with syntax highlighting, folding, outline and list editing, tables and formulas, links, export, and agenda commands.
-- Add folding for language-provided ranges, including Go and Markdown, and save per-file folds with cursor positions.
-- Add HTML syntax highlighting, including JavaScript inside `<script>` elements.
-- Preserve search form values and explorer search state when reopening them; refresh matching results as text changes.
-- Detect files deleted outside ge and retain their buffer contents until they are saved or the files return.
-- Improve extended-command completion for workspace scope and rename commands.
-- Gray out ignored files and directories in Explorer using Git ignore rules.
-- Improve external-change handling, redraw event posting, shell commands, and key dispatch across minibuffer modes.
+- Group typed text into predictable undo steps; make multi-file language-server edits undo and redo together.
+- Reattach language servers when a buffer's language or path changes, report server failures, and share gopls across modules joined by `go.work`.
+- Show buffer state marks in buffer switch and quick-open lists, and add `lsp-status` for server details.
+- Keep Git and language-server child processes out of ge's terminal, and make terminal suspend/resume more reliable across Unix systems.
+- Improve cancelled Tree-sitter parse recovery and remove temporary parser diagnostics.
 
 ### Planned Features
 
@@ -401,7 +399,7 @@ or `..`.
 | `[F3]` | Complete the identifier at the cursor using the language server |
 | `[F5]`, `Alt+z` | Open an interactive shell in the current file's directory |
 | `C-x C-o` | Switch view: press the label shown on a view to select it (`h`, `v`, `k` also work); `C-g` quits |
-| `C-x C-b` | Switch buffer in the active view (prompt). The buffers are listed most recently used first, with each file name and its directory |
+| `C-x C-b` | Switch buffer in the active view (prompt). The buffers are listed most recently used first, with each file name and its directory; a state mark shows whether an open buffer is modified, read-only, or deleted on disk |
 | `C-x k` | Close the buffer in this workspace; panes here return to their previous buffers, while other workspaces keep showing it |
 
 ### Workspace / RootTree switch menu
@@ -509,7 +507,7 @@ The history is kept for the next time (`search_history.json` in the state direct
 
 | Key | Function |
 |---|---|
-| `M-p` (`Alt+p`) | Quick open: type to narrow a list of the files under the directories of the workspace and the open files outside of them (the recently opened files are not listed: see `recent-open`), and press Enter to open one in the current pane. The text after the last `/` is the file name, the text before it the directory just above the file: `ge/main.go` is `main.go` in a directory `ge`, and a directory called exactly `ge` comes before one that only contains it (`gecore`). The input matches the file name, a part of it, or the starts of its words (`mf` for `mark_format.go`, `mw` for `MainWindow.go`); characters that are only scattered in the name do not match (`main` does not match `excommand_codeaction.go`). Start the input with `@` to list the definitions (symbols from the language server) of the current file and of the open files of the same file type, and press Enter to move to one; a mark is left where the cursor was |
+| `M-p` (`Alt+p`) | Quick open: type to narrow a list of the files under the directories of the workspace and the open files outside of them (the recently opened files are not listed: see `recent-open`), and press Enter to open one in the current pane. Open buffers show a state mark for modified, read-only, or deleted files. The text after the last `/` is the file name, the text before it the directory just above the file: `ge/main.go` is `main.go` in a directory `ge`, and a directory called exactly `ge` comes before one that only contains it (`gecore`). The input matches the file name, a part of it, or the starts of its words (`mf` for `mark_format.go`, `mw` for `MainWindow.go`); characters that are only scattered in the name do not match (`main` does not match `excommand_codeaction.go`). Start the input with `@` to list the definitions (symbols from the language server) of the current file and of the open files of the same file type, and press Enter to move to one; a mark is left where the cursor was |
 | `C-x =` | Show information about the character under the cursor |
 | `C-x I` | Insert date |
 | `C-z` | Suspend |
@@ -695,7 +693,7 @@ Start with `ESC-x multiple-cursors`. While defining, the other keys move the rea
 | `C-x o`, `[F6]` | Cycle through views |
 | `[F4]` | Select the word at the cursor; press again to change its case |
 | `[Alt+F4]` | Select text between the mark and cursor, then use `[F4]` to change its case |
-| `Delete`, `C-d` (during case selection) | Delete the selection and leave it in the kill buffer |
+| `Delete`, `C-d`, `C-w` (during case selection) | Delete the selection and leave it in the kill buffer |
 | `Alt+]` | Move to the matching bracket, skipping brackets in code comments and strings when supported by the language mode |
 | `Alt+;` | Toggle comments on the lines between the mark and cursor |
 | `Alt+o` | Open the URL at the cursor; copies it to the kill buffer if no system opener is available |

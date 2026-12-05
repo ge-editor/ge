@@ -64,6 +64,7 @@ func newCaseSelectMode(editor *editorleaf.Editorleaf) *caseSelectMode {
 	hit := func() { m.deleteHit = true }
 	m.deleteKeys.Bind("Delete").Do(hit)
 	m.deleteKeys.Bind("Ctrl+d").Do(hit)
+	m.deleteKeys.Bind("Ctrl+w").Do(hit)
 
 	m.cancelKeys = keychord.NewRootNode()
 	m.cancelKeys.Bind("Ctrl+G").Do(func() { m.cancelHit = true })

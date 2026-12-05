@@ -150,3 +150,18 @@ func workspaceLines(workspaces, rootTrees []string, width int) []string {
 	}
 	return lines
 }
+
+// stateMarkWidth is the width a state mark takes at the head of a row,
+// with the space after it.
+const stateMarkWidth = 3
+
+// withStateMarks puts marks[i] (editbuffer.StateMark, the same as the mode
+// line shows: "--", "**", "%%", "%*", "DD") at the head of lines[i]. Give the
+// lines stateMarkWidth less of the width.
+func withStateMarks(marks, lines []string) []string {
+	out := make([]string, len(lines))
+	for i, l := range lines {
+		out[i] = marks[i] + " " + l
+	}
+	return out
+}
