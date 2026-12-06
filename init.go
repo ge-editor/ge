@@ -32,6 +32,8 @@ func init() {
 	// Register lang Mode
 	lang.Modes.Register(mode.NewGoMode())
 	lang.Modes.Register(mode.NewJavaScriptMode())
+	lang.Modes.Register(mode.NewTypeScriptMode())
+	lang.Modes.Register(mode.NewTSXMode())
 	lang.Modes.Register(mode.NewMarkdownMode())
 	lang.Modes.Register(mode.NewHTMLMode())
 	lang.Modes.Register(mode.NewOrgMode())

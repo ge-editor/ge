@@ -56,6 +56,7 @@ The diagram illustrates the concepts.
 - Syntax highlighting:
   - Go
   - JavaScript (`.js`, `.mjs`, `.cjs`, `.jsx`)
+  - TypeScript (`.ts`, `.mts`, `.cts`) and TSX (`.tsx`)
   - HTML (`.html`, `.htm`, `.xhtml`; the code of `<script>` as JavaScript)
   - Markdown (without inline elements)
   - Org (`.org`, in every build: no tree-sitter)
@@ -93,12 +94,15 @@ The diagram illustrates the concepts.
 
 LSP features are available when the active language mode provides a language
 server and its executable is installed. Go mode uses `gopls`; install it and
-make sure it is on `PATH` to use these features for Go files. JavaScript mode
-uses `typescript-language-server` (with `typescript`); `ESC-x
-javascript-install-tools` installs both with npm. A JavaScript project root is
-found by `tsconfig.json`, `jsconfig.json` or `package.json` (as well as
-`go.mod` and `.git`). JavaScript is not formatted before saving; format with
-the language server (`lsp-format`). Servers are
+make sure it is on `PATH` to use these features for Go files. JavaScript,
+TypeScript and TSX modes use the language server of TypeScript: with
+TypeScript 7 or later on `PATH`, `tsc --lsp --stdio`; with an older one,
+`typescript-language-server` (with `typescript`). `ESC-x
+javascript-install-tools` (`typescript-install-tools` in TypeScript buffers)
+installs both with npm. A JavaScript or TypeScript project root is found by
+`tsconfig.json`, `jsconfig.json` or `package.json` (as well as `go.mod` and
+`.git`). They are not formatted before saving; format with the language
+server (`lsp-format`). Servers are
 managed per workspace and project root, and are shut down when the workspace
 closes or ge exits.
 
@@ -149,11 +153,8 @@ automatic completion ends when no candidate matches the filter.
 
 ### Recent Work
 
-- Group typed text into predictable undo steps; make multi-file language-server edits undo and redo together.
-- Reattach language servers when a buffer's language or path changes, report server failures, and share gopls across modules joined by `go.work`.
-- Show buffer state marks in buffer switch and quick-open lists, and add `lsp-status` for server details.
-- Keep Git and language-server child processes out of ge's terminal, and make terminal suspend/resume more reliable across Unix systems.
-- Improve cancelled Tree-sitter parse recovery and remove temporary parser diagnostics.
+- Add TypeScript and TSX modes with syntax highlighting, Sticky Scroll, and TypeScript language-server support.
+- Add Explorer attribute filters for Git status, file kind, open buffers, marks, and language-server diagnostics; list deleted Git files for `|deleted`.
 
 ### Planned Features
 
@@ -349,6 +350,7 @@ Use `ESC-x` to run an extended command. Type a command name and press Enter; com
 | `select-leaf` | Show the selected leaf type (for example the Explorer) in the current pane. |
 | `go-install-tools` | In Go buffers: install or update gopls, dlv, staticcheck, gotests, impl, and goplay in the terminal. |
 | `javascript-install-tools` | In JavaScript buffers: install or update typescript and typescript-language-server with `npm install -g` in the terminal. |
+| `typescript-install-tools` | In TypeScript and TSX buffers: the same as `javascript-install-tools`. |
 | `! COMMAND` | Run a shell command and insert its standard output at the cursor. |
 | `\| COMMAND` | Send the region between the mark and cursor to a shell command and replace the region with its standard output. |
 
@@ -677,6 +679,8 @@ Start with `ESC-x multiple-cursors`. While defining, the other keys move the rea
 | `Delete` | Files mode: delete the selected file or directory after `y/n`. It is moved to the trash when possible; otherwise it asks again before deleting it permanently. Workspace directories are not deleted |
 | `Insert` | Files mode: ask for a name and create a file in the selected directory (or next to the selected file). `sub/name` makes the directories too; a name ending with `/` makes a directory |
 | `C-w` | Copy the full path of the selected entry to the kill buffer (Files and Search modes) |
+
+In Files mode, type attribute terms such as `|modified`, `|untracked`, `|changed`, `|open`, `|dirty`, `|marked`, `|errors`, or `|warnings` to filter by row attributes. Terms separated by spaces are combined; comma-separated names in one term are alternatives. `|` names are described in the echo line while typing. `|deleted` lists Git-deleted files that are no longer on disk; activating one explains how to restore it.
 
 ### Keyboard macros
 

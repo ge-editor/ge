@@ -47,7 +47,7 @@ func ver() string {
 		}
 		w = fmt.Sprintf("%s commit %s", w, gitCommit)
 	}
-	return "ge v0.1.27-dev" + w
+	return "ge v0.1.28-dev" + w
 }
 
 func main() {
