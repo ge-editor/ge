@@ -4,10 +4,10 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/ge-editor/editorleaf"
 	"github.com/ge-editor/gecore/excommand"
-	"github.com/ge-editor/gecore/killbuffer"
 	"github.com/ge-editor/gecore/screen"
 	"github.com/ge-editor/gecore/state"
 	"github.com/ge-editor/utils"
@@ -36,7 +36,7 @@ func init() {
 
 	excommand.RegisterGlobal(&Command{
 		CommandName:        "info",
-		CommandDescription: "Set editor information in kill-buffer.",
+		CommandDescription: "Show editor information in the minibuffer (as F1 does).",
 		Run: func(ctx context.Context, args []string) (bool, error) {
 			s := fmt.Sprintf("%s\n\nExecutable Base Name: %q\n\nProcess ID: %d\n\n", ver(), utils.GetExecutableBaseName(), os.Getpid())
 
@@ -71,9 +71,9 @@ func init() {
 			}
 			s += "\n"
 
-			// Convert string to [][]byte
-			r, _ := editorleaf.SplitRows([]byte(s))
-			killbuffer.KillBuffer.PushKillBuffer(r.BytesArray(), []byte{'\n'})
+			// Shown in the minibuffer viewer of F1 (lsp-hover), not put in
+			// the kill buffer.
+			showHoverInMinibuffer(strings.TrimRight(s, "\n"))
 
 			return true, nil
 		},

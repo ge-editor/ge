@@ -171,10 +171,9 @@ automatic completion ends when no candidate matches the filter.
 
 ### Recent Work
 
-- Add C and C++ modes with Tree-sitter highlighting, clangd support, and project-aware clang-format on save; add PHP highlighting, Phpactor support, and `php -l` diagnostics.
-- Show Org and Markdown images inline in the editor, with source/display toggle, zoom controls, image information, and external opening.
-- Add terminal graphics support, `ge --version`, kitty keyboard protocol normalization, and persistent echo messages until user input.
-- Keep language-server and checker diagnostics together, and improve embedded-content cursor movement and buffer state handling.
+- Add a read-only hover viewer mark: use `C-SPC` to set or clear its mark and `M-w` to copy the selected region.
+- Keep key sequences in nested read-only viewers working across dispatch layers, including `ESC w` and `ESC <`.
+- Show `info` command output in the F1 minibuffer viewer, and display mark highlights in minibuffer viewers.
 
 ### Planned Features
 
@@ -371,6 +370,7 @@ Use `ESC-x` to run an extended command. Type a command name and press Enter; com
 | Command | Function |
 |---|---|
 | `language NAME` | Set the active buffer's language mode. Press Enter after `language` to browse available modes, or type a mode name. |
+| `info` | Show editor information in the F1 minibuffer viewer. |
 | `reload-file` | Reload the file from disk, replacing the buffer. |
 | `shell` | Open an interactive shell in the directory of the current file. |
 | `recent-open` | Choose a recently opened file from a list. In the filter, `\|all`, `\|workspaces`, `\|current` change the scope. |
@@ -426,7 +426,7 @@ or `..`.
 | `C-x 8` | Switch the split direction of the active view |
 | `C-x 9` | Toggle maximize active view |
 | `C-x o`, `[F6]` | Cycle through views |
-| `[F1]` | Show the language server's documentation for the symbol, or image information when on an embedded image |
+| `[F1]` | Show the language server's documentation for the symbol, or image information when on an embedded image. In the viewer, `C-SPC` sets or clears its local mark and `M-w` copies the region |
 | `[F2]` | Rename the symbol through the language server, after reviewing and confirming the proposed edits |
 | `[F3]` | Complete the identifier at the cursor using the language server |
 | `[F5]`, `Alt+z` | Open an interactive shell in the current file's directory |

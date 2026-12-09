@@ -202,8 +202,7 @@ func (c *completionUI) bindDoc(km *keychord.RootNode, ed *editorleaf.Editorleaf)
 	// What the viewer does not know is taken and dropped, as in the hover
 	// viewer: nothing is typed into the documentation.
 	km.BindKeyEvent(func(ev tcell.EventKey) (string, keychord.KeyDispatchTransition) {
-		view.Dispatch(ev)
-		return "", keychord.DispatchExecuted
+		return viewerDispatch(view, ev)
 	})
 }
 

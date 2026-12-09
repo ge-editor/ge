@@ -508,8 +508,7 @@ func showGitOriginal(text string, onCopy, onRevert func()) {
 		// The keys of the viewer are found ahead of the editor, which would
 		// type what no key is bound to.
 		km.BindKeyEvent(func(ev tcell.EventKey) (string, keychord.KeyDispatchTransition) {
-			view.Dispatch(ev)
-			return "", keychord.DispatchExecuted
+			return viewerDispatch(view, ev)
 		})
 	})
 	session.Usage = []string{"Git original", "w/M-w:copy", "r:revert", "Enter/C-g:close", "C-v/M-v:scroll", "M-o:open URL"}

@@ -211,16 +211,23 @@ func init() {
 	editorleaf.SetHoverViewer(showHoverInMinibuffer)
 }
 
-// showHoverInMinibuffer is the hover viewer (F1, ESC x lsp-hover): it shows
-// the documentation in the minibuffer, which has room for several rows, as a
-// viewer: the text cannot be changed. Enter and F1 close it (C-g does too,
-// as for every minibuffer).
+// showHoverInMinibuffer is the hover viewer (F1, ESC x lsp-hover, ESC x
+// info): it shows the documentation in the minibuffer, which has room for
+// several rows, as a viewer: the text cannot be changed. Enter and F1 close it
+// (C-g does too, as for every minibuffer). C-SPC sets a mark of the viewer and
+// M-w copies the region to the kill buffer: the mark is not one of the
+// editor's marks, it is not saved and ends with the viewer.
 func showHoverInMinibuffer(text string) {
 	mb := editorleaf.MinibufferManager()
 
 	session := editorleaf.NewSession("", func(km *keychord.RootNode, ed *editorleaf.Editorleaf) {
 		view := keychord.NewRootNode()
 		closeViewer := func() { mb.Close() }
+		mark := editorleaf.NewViewerMark(ed)
+
+		view.Bind("Ctrl+@").Do(mark.Toggle) // Ctrl+Space
+		view.Bind("Esc", "w").Do(mark.Copy)
+		view.Bind("Alt+w").Do(mark.Copy)
 
 		for _, k := range []string{"Enter", "F1"} {
 			view.Bind(k).Do(closeViewer)
@@ -250,11 +257,12 @@ func showHoverInMinibuffer(text string) {
 		// type what no key is bound to. Whatever they do not know is taken and
 		// dropped (and so is the half of a key sequence that does not finish).
 		km.BindKeyEvent(func(ev tcell.EventKey) (string, keychord.KeyDispatchTransition) {
-			view.Dispatch(ev)
-			return "", keychord.DispatchExecuted
+			s, res := viewerDispatch(view, ev)
+			mark.Refresh() // the region follows the cursor
+			return s, res
 		})
 	})
-	session.Usage = []string{"Hover", "Enter/F1/C-g:close", "C-v/M-v:scroll", "M-o:open URL"}
+	session.Usage = []string{"Hover", "Enter/F1/C-g:close", "C-v/M-v:scroll", "C-SPC:mark", "M-w:copy", "M-o:open URL"}
 
 	mb.Start(session, nil)
 	mb.SetString(text)
@@ -262,4 +270,18 @@ func showHoverInMinibuffer(text string) {
 
 	// The height of the minibuffer follows the number of rows of the text.
 	overlay.OverlayManager().Layout(screen.Get().Rect)
+}
+
+// viewerDispatch gives ev to view, the keymap of a read-only viewer in the
+// minibuffer, for its BindKeyEvent: what view does not know is taken and
+// dropped (nothing is typed into the viewer's text). A key that starts a
+// sequence of view (the Esc of Esc w, Esc <) is returned as a prefix: the key
+// layers then wait for the next key, instead of resetting every keymap
+// (ResetAllRootNodes after an executed key), view's sequence with them.
+func viewerDispatch(view *keychord.RootNode, ev tcell.EventKey) (string, keychord.KeyDispatchTransition) {
+	s, res := view.Dispatch(ev)
+	if res == keychord.DispatchPrefix {
+		return s, keychord.DispatchPrefix
+	}
+	return "", keychord.DispatchExecuted
 }
