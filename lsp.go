@@ -254,8 +254,18 @@ func lspOpen(ws *workspace.Workspace, eb *editbuffer.EditBuffer) {
 
 // lspProjectMarkers mark the root of a project: a language server such as
 // gopls expects to be started in a directory that has one. tsconfig.json,
-// jsconfig.json and package.json are the markers of a JavaScript project.
-var lspProjectMarkers = []string{"go.work", "go.mod", "tsconfig.json", "jsconfig.json", "package.json", ".git"}
+// jsconfig.json and package.json are the markers of a JavaScript project;
+// compile_commands.json, compile_flags.txt and .clangd those of a C or C++
+// project (clangd itself also looks for compile_commands.json in a build/
+// directory under the root); composer.json and the settings of Phpactor
+// those of a PHP project.
+var lspProjectMarkers = []string{
+	"go.work", "go.mod",
+	"tsconfig.json", "jsconfig.json", "package.json",
+	"compile_commands.json", "compile_flags.txt", ".clangd",
+	"composer.json", ".phpactor.json", ".phpactor.yml",
+	".git",
+}
 
 // lspWorkspaceMarker joins several projects into one: a go.work above the
 // nearest project root wins over it (see lspProjectRoot).

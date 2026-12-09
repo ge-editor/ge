@@ -57,6 +57,8 @@ The diagram illustrates the concepts.
   - Go
   - JavaScript (`.js`, `.mjs`, `.cjs`, `.jsx`)
   - TypeScript (`.ts`, `.mts`, `.cts`) and TSX (`.tsx`)
+  - C (`.c`) and C++ (`.cc`, `.cpp`, `.cxx`, `.hpp`, `.hh`, ...); a `.h` file is C++ unless its directory has C sources and no C++ sources
+  - PHP (`.php`, `.phtml`, ...; the text outside `<?php ... ?>` is not colored)
   - HTML (`.html`, `.htm`, `.xhtml`; the code of `<script>` as JavaScript)
   - Markdown (without inline elements)
   - Org (`.org`, in every build: no tree-sitter)
@@ -102,7 +104,21 @@ javascript-install-tools` (`typescript-install-tools` in TypeScript buffers)
 installs both with npm. A JavaScript or TypeScript project root is found by
 `tsconfig.json`, `jsconfig.json` or `package.json` (as well as `go.mod` and
 `.git`). They are not formatted before saving; format with the language
-server (`lsp-format`). Servers are
+server (`lsp-format`). C and C++ modes use `clangd` (one server for both),
+which reads the compile flags from `compile_commands.json` or
+`compile_flags.txt`; a C or C++ project root is found by those files or
+`.clangd` (as well as `.git`). Install `clangd` and `clang-format` with the
+package manager of the system (for example `apt install clangd
+clang-format`, or `brew install llvm`). A C or C++ buffer is formatted with
+`clang-format` before saving when the project has a `.clang-format` (or
+`_clang-format`); without one it is saved as it is, and `lsp-format` formats
+it with clangd. PHP mode uses Phpactor (`phpactor language-server`); a PHP
+project root is found by `composer.json`, `.phpactor.json` or `.phpactor.yml`.
+Install Phpactor as its documentation says (the `phpactor.phar` of its
+releases, put on `PATH` as `phpactor`). A PHP buffer is also checked with
+`php -l` when it is opened and after every save (`ESC-x lint` checks it at
+once); its errors are shown with the diagnostics of the language server. A
+missing `php` is told once in the echo line. Servers are
 managed per workspace and project root, and are shut down when the workspace
 closes or ge exits.
 
@@ -119,6 +135,7 @@ Use `ESC-x` to run the language commands:
 | `lsp-document-symbols` | List symbols in the current buffer and jump to one. |
 | `lsp-workspace-symbol QUERY` | Find workspace symbols matching a query. |
 | `lsp-format` | Format the current buffer with the language server. |
+| `lint` | Check the current buffer with the checker of its language mode (`php -l` for PHP). |
 | `lsp-code-action-quickfix` | List and apply code actions for the cursor or selected region. |
 | `lsp-status` | Show the language server and project root for the current buffer, plus server state. |
 
@@ -126,7 +143,8 @@ Language servers may not implement every operation. Multi-file edits are
 validated and shown for confirmation before application; applied edits remain
 unsaved and can be undone through the normal buffer undo history.
 
-The editor also binds `F1` to the hover viewer, `F2` to rename the symbol
+The editor also binds `F1` to the hover viewer (or image information when the
+cursor is on an embedded image), `F2` to rename the symbol
 (after checking that rename is available), and `F3` to LSP completion. `F5`
 and `Alt+z` open an interactive shell in the directory of the current file.
 
@@ -153,8 +171,10 @@ automatic completion ends when no candidate matches the filter.
 
 ### Recent Work
 
-- Add TypeScript and TSX modes with syntax highlighting, Sticky Scroll, and TypeScript language-server support.
-- Add Explorer attribute filters for Git status, file kind, open buffers, marks, and language-server diagnostics; list deleted Git files for `|deleted`.
+- Add C and C++ modes with Tree-sitter highlighting, clangd support, and project-aware clang-format on save; add PHP highlighting, Phpactor support, and `php -l` diagnostics.
+- Show Org and Markdown images inline in the editor, with source/display toggle, zoom controls, image information, and external opening.
+- Add terminal graphics support, `ge --version`, kitty keyboard protocol normalization, and persistent echo messages until user input.
+- Keep language-server and checker diagnostics together, and improve embedded-content cursor movement and buffer state handling.
 
 ### Planned Features
 
@@ -248,6 +268,14 @@ Use `+LINE` or `+LINE:COLUMN` before a file to start the cursor at that position
 ge +12:4 main.go
 cat notes.txt | ge +8
 ge +20 -
+```
+
+`ge --version` prints the version and exits without starting the editor (the other arguments are ignored): the version with the build time and commit, then the Go version, the platform and the build tags. A build without `-ldflags` shows the commit that Go recorded in the binary.
+
+```bash
+$ ge --version
+ge v0.1.28-dev - build 2026-12-08T10:20:00+0900, commit 1a2b3c4
+go1.26.0 linux/amd64, tags cts,git
 ```
 
 ## Settings and state directories
@@ -371,6 +399,8 @@ For example, select a region by setting the mark with `C-space` and moving the c
 | `M-g` (`Alt+g`) | Go to line (prompt) |
 | `C-/` | Undo |
 | `C-x /` | Enter redo mode; press `/` to repeat redo, `C-g` to exit |
+| `C-c v` | Toggle embedded images between inline display and their source references |
+| `C-c .`, `C-c ,`, `C-c /` | Zoom the image at the cursor in, out, or back to its initial size |
 
 Find file (`C-x C-f`) starts with the directory of the last file opened through
 Find file in the current workspace. Before one is opened, it uses the active
@@ -396,7 +426,7 @@ or `..`.
 | `C-x 8` | Switch the split direction of the active view |
 | `C-x 9` | Toggle maximize active view |
 | `C-x o`, `[F6]` | Cycle through views |
-| `[F1]` | Show the language server's documentation for the symbol at the cursor in a scrollable minibuffer viewer |
+| `[F1]` | Show the language server's documentation for the symbol, or image information when on an embedded image |
 | `[F2]` | Rename the symbol through the language server, after reviewing and confirming the proposed edits |
 | `[F3]` | Complete the identifier at the cursor using the language server |
 | `[F5]`, `Alt+z` | Open an interactive shell in the current file's directory |

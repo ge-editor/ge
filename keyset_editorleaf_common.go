@@ -122,6 +122,13 @@ func KeysetEditorleafCommon(editorKey *keychord.RootNode, editor *editorleaf.Edi
 	editorKey.Bind("Ctrl+X", "i").Do(editor.YankFromClipboard)
 	editorKey.Bind("Ctrl+X", "=").Do(editor.CharInfo)
 
+	// The embedded contents (images): the display of this view (inline or
+	// source), and the scale of the image at the cursor.
+	editorKey.Bind("Ctrl+C", "v").Do(editor.ToggleEmbedDisplay)
+	editorKey.Bind("Ctrl+C", ".").Do(editor.EmbedZoomIn)
+	editorKey.Bind("Ctrl+C", ",").Do(editor.EmbedZoomOut)
+	editorKey.Bind("Ctrl+C", "/").Do(editor.EmbedZoomReset)
+
 	editorKey.Bind("Ctrl+X", "I").Do(func() {
 		// Should localization
 		editor.InsertString(time.Now().Format("2006-01-02 Mon 15:04:05"))
@@ -184,7 +191,8 @@ func KeysetEditorleafCommon(editorKey *keychord.RootNode, editor *editorleaf.Edi
 
 	// F1: lsp-hover, the documentation of the symbol at the cursor. The
 	// minibuffer shows it (see showHoverInMinibuffer); so it does for ESC x
-	editorKey.Bind("F1").Do(editor.LspHover)
+	// On an image, the details of the image instead (ESC x embed-info).
+	editorKey.Bind("F1").Do(editor.InfoAtCursor)
 	// F2: ask for the new name, then lsp-rename-symbol
 	editorKey.Bind("F2").Do(func() { promptLspRename(editor) })
 	// F3: ESC x lsp-completion, complete the identifier at the cursor, chosen

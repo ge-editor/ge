@@ -35,7 +35,7 @@ ge は用途に合わせたコンポーネントを組み立てられるコア�
 ### 編集
 
 - Emacs 風の操作感、基本的なテキスト編集、Undo / Redo
-- Go、JavaScript（`.js`、`.mjs`、`.cjs`、`.jsx`）、TypeScript（`.ts`、`.mts`、`.cts`）、TSX（`.tsx`）、Markdown（インライン要素を除く）、Org（全ビルドで Tree-sitter 不使用）のシンタックスハイライト
+- Go、JavaScript（`.js`、`.mjs`、`.cjs`、`.jsx`）、TypeScript（`.ts`、`.mts`、`.cts`）、TSX（`.tsx`）、C（`.c`）、C++（`.cc`、`.cpp`、`.cxx`、`.hpp`、`.hh` など。`.h` は同じディレクトリに C のソースだけがあれば C、それ以外は C++）、PHP（`.php`、`.phtml` など。`<?php ... ?>` の外側のテキストは色付けしない）、Markdown（インライン要素を除く）、Org（全ビルドで Tree-sitter 不使用）のシンタックスハイライト
 - インタラクティブ検索、ファイル検索。ファイル検索はワークスペースで最後に利用したディレクトリから始まり、`~` と `~user` を展開
 - 括弧対応、リージョンのコメント切り替え、カーソル位置の URL を開く
 - 関数や Markdown セクションなどの折りたたみ（`C-c @`）
@@ -62,7 +62,7 @@ ge は用途に合わせたコンポーネントを組み立てられるコア�
 
 ## Language Server Protocol
 
-LSP 機能を使うには、現在の言語モードに対応する言語サーバーをインストールし、実行ファイルを `PATH` に通してください。Go モードでは `gopls` を使います。JavaScript・TypeScript・TSX モードでは TypeScript の言語サーバーを使います。`PATH` 上の TypeScript が 7 以上なら `tsc --lsp --stdio`、それより古ければ `typescript-language-server`（`typescript` が必要）です。`ESC-x javascript-install-tools`（TypeScript のバッファでは `typescript-install-tools`）で両方を npm 経由でインストールできます。JavaScript と TypeScript のプロジェクトルートは `tsconfig.json`、`jsconfig.json`、`package.json`、`go.mod`、`.git` から判定します。保存時に自動整形されないため、`lsp-format` を実行してください。サーバーは Workspace とプロジェクトルートごとに管理され、Workspace を閉じるか ge を終了すると停止します。
+LSP 機能を使うには、現在の言語モードに対応する言語サーバーをインストールし、実行ファイルを `PATH` に通してください。Go モードでは `gopls` を使います。JavaScript・TypeScript・TSX モードでは TypeScript の言語サーバーを使います。`PATH` 上の TypeScript が 7 以上なら `tsc --lsp --stdio`、それより古ければ `typescript-language-server`（`typescript` が必要）です。`ESC-x javascript-install-tools`（TypeScript のバッファでは `typescript-install-tools`）で両方を npm 経由でインストールできます。JavaScript と TypeScript のプロジェクトルートは `tsconfig.json`、`jsconfig.json`、`package.json`、`go.mod`、`.git` から判定します。保存時に自動整形されないため、`lsp-format` を実行してください。C・C++ モードでは `clangd` を使います（C と C++ で 1 つのサーバーを共有）。コンパイルフラグは `compile_commands.json` または `compile_flags.txt` から読み込まれます。C・C++ のプロジェクトルートはこれらのファイルと `.clangd`（および `.git`）から判定します。`clangd` と `clang-format` は OS のパッケージマネージャーでインストールしてください（例: `apt install clangd clang-format`、`brew install llvm`）。プロジェクトに `.clang-format`（または `_clang-format`）があれば保存時に `clang-format` で整形し、無ければそのまま保存します（`lsp-format` で clangd による整形も可能）。PHP モードでは Phpactor（`phpactor language-server`）を使います。PHP のプロジェクトルートは `composer.json`、`.phpactor.json`、`.phpactor.yml` から判定します。Phpactor は公式ドキュメントに従ってインストールし（リリースの `phpactor.phar` を `phpactor` という名前で `PATH` に置く）。PHP のバッファはファイルを開いたときと保存のたびに `php -l` で構文チェックし（`ESC-x lint` で即時実行）、結果は言語サーバーの診断と一緒に表示します。`php` が無い場合はエコー行に一度だけ表示します。サーバーは Workspace とプロジェクトルートごとに管理され、Workspace を閉じるか ge を終了すると停止します。
 
 `ESC-x` から実行できるコマンド:
 
@@ -78,11 +78,12 @@ LSP 機能を使うには、現在の言語モードに対応する言語サー�
 | `lsp-document-symbols` | 現在のバッファのシンボル一覧から移動 |
 | `lsp-workspace-symbol QUERY` | Workspace 内のシンボルを検索 |
 | `lsp-format` | 言語サーバーで現在のバッファを整形 |
+| `lint` | 言語モードのチェッカー（PHP は `php -l`）で現在のバッファを検査 |
 | `lsp-code-action-quickfix` | カーソルまたは選択範囲のコードアクションを表示・適用 |
 
 言語サーバーによっては一部の操作に対応していません。複数ファイルへの変更は検証後に表示され、適用前に確認できます。適用後も未保存状態で、通常のバッファ Undo で取り消せます。
 
-`F1` はホバー、`F2` は利用可能か確認したうえでのシンボル名変更、`F3` は LSP 補完に割り当てられています。`F5` と `Alt+z` は現在のファイルのディレクトリで対話型シェルを開きます。
+`F1` はホバー（画像上では画像情報）、`F2` は利用可能か確認したうえでのシンボル名変更、`F3` は LSP 補完に割り当てられています。`F5` と `Alt+z` は現在のファイルのディレクトリで対話型シェルを開きます。
 
 言語サーバーのトリガー文字（gopls の `.` など）を入力すると、自動補完も始まります。候補はカーソル位置の上下に最大 10 行表示され、残りはスクロールできます。ミニバッファには絞り込み文字列と選択中候補の説明が表示されます。
 
@@ -183,6 +184,14 @@ cat notes.txt | ge +8
 ge +20 -
 ```
 
+`ge --version` はバージョンを表示して終了します（エディタは起動せず、他の引数は無視します）。1 行目はバージョンとビルド日時・コミット、2 行目はビルドした Go のバージョン、プラットフォーム、ビルドタグです。`-ldflags` なしでビルドした場合は、Go がバイナリに記録したコミットを表示します。
+
+```bash
+$ ge --version
+ge v0.1.28-dev - build 2026-12-08T10:20:00+0900, commit 1a2b3c4
+go1.26.0 linux/amd64, tags cts,git
+```
+
 ## 設定と状態ディレクトリ
 
 状態（マーク、カーソル位置、既定 Workspace など）とスペル辞書は、実行ファイル名に対応したディレクトリに保存されます。Linux で実行ファイル名が `ge` の場合は `~/.local/state/ge/` です。`ge2` という名前のコピーやリンクで起動すると、別の状態を使います。実行ファイル名を変更せずに名前を指定するには `--exe-name` を使います。
@@ -277,8 +286,10 @@ Mark はファイル内の位置などを記録し、以前の作業場所へ戻
 
 ### 最近の変更
 
-- TypeScript・TSX モードを追加。構文強調表示、Sticky Scroll、TypeScript 言語サーバーに対応。
-- Explorer に Git 状態、ファイル種別、開いているバッファ、マーク、言語サーバー診断による属性フィルターを追加。削除済み Git ファイルも `|deleted` で表示。
+- C・C++ モードに Tree-sitter 構文強調表示、clangd、プロジェクト設定に応じた保存時 clang-format を追加。PHP の構文強調表示、Phpactor、`php -l` 診断にも対応。
+- Org・Markdown の画像をエディター内に表示し、ソースとの切り替え、拡大縮小、画像情報表示、外部アプリで開く操作を追加。
+- ターミナル画像表示、`ge --version`、kitty キーボードプロトコルのキー正規化、ユーザー入力まで保持するエコー表示を追加。
+- 言語サーバーとチェッカーの診断を併記し、埋め込みコンテンツ上のカーソル移動とバッファ状態の扱いを改善。
 
 ## キーバインド一覧
 
@@ -294,6 +305,8 @@ Mark はファイル内の位置などを記録し、以前の作業場所へ戻
 | `C-x C-c` | ge を終了 |
 | `C-g` | 現在の操作をキャンセル |
 | `C-/`、`C-_` | Undo |
+| `C-c v` | 埋め込み画像をインライン表示 / ソース表示に切り替える |
+| `C-c .`、`C-c ,`、`C-c /` | カーソル位置の画像を拡大 / 縮小 / 初期倍率に戻す |
 | `C-x u` | Undo |
 | `C-s`、`C-r` | 検索フォームを開く（次節参照） |
 | `M-x` | 拡張コマンドを実行 |

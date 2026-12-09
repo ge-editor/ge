@@ -11,6 +11,7 @@ import (
 
 	"github.com/ge-editor/editorleaf"
 	"github.com/ge-editor/gecore"
+	"github.com/ge-editor/gecore/graphics"
 	"github.com/ge-editor/gecore/marks"
 	"github.com/ge-editor/gecore/overlay"
 	"github.com/ge-editor/gecore/screen"
@@ -26,38 +27,30 @@ var (
 	quit   chan struct{} = make(chan struct{})
 )
 
-// -ldflags オプション
-// -Xフラグは、"linker flag"（リンカフラグ）の一部
-// "variable substitution"（変数代入）
-var (
-	buildTime string
-	gitCommit string
-)
-
-func ver() string {
-	w := ""
-	if buildTime != "" {
-		w = fmt.Sprintf(" - build %s", buildTime)
-	}
-	if gitCommit != "" {
-		if w == "" {
-			w = " -"
-		} else {
-			w += ","
-		}
-		w = fmt.Sprintf("%s commit %s", w, gitCommit)
-	}
-	return "ge v0.1.28-dev" + w
-}
-
 func main() {
+	// "ge --version": print and exit, before the terminal is taken.
+	if gecore.ShowVersion {
+		fmt.Print(versionText())
+		return
+	}
+
 	gelog.Debug("--- Start ge ---")
+
+	// Ask the terminal about images before tcell takes it (tcell discards
+	// the answers of the graphics protocol).
+	graphics.Probe()
 
 	Screen = screen.Get()
 	defer func() {
+		graphics.Shutdown() // delete the images given to the terminal
 		Screen.Clear()
 		Screen.Fini()
 	}()
+	if tty, ok := Screen.Tty(); ok {
+		graphics.Setup(Screen.Colors(), tty)
+	} else {
+		graphics.Setup(Screen.Colors(), nil)
+	}
 
 	v := tree.LeafTypes.GetDefaultLeafType()
 	tree.SetRootTree(tree.NewRootTree(v))
@@ -87,9 +80,6 @@ func main() {
 	// the files of the workspaces that have none.
 	gecore.QuitGuardManager.Register(newWorkspaceQuitGuard(), gecore.GuardWaitResolved)
 
-	// First echo
-	gecore.Echo.AddText(ver())
-
 	// "--work FILE" / "--default-work": load workspace files. Needs the
 	// overlay registered above (loading lays out the screen) and the Echo.
 	restoreWorkspaces(initialWorkspace)
@@ -104,6 +94,9 @@ func main() {
 	if srv := startRemoteServer(); srv != nil {
 		defer srv.Close()
 	}
+
+	// First echo
+	gecore.Echo.AddText(ver())
 
 	mainLoop()
 }
@@ -170,6 +163,9 @@ func drawLoop(stop <-chan struct{}, done chan<- struct{}) {
 			continue
 		}
 		if !draw(box.ctx) {
+			// The images of the frame are given to the terminal before
+			// the cells that show them.
+			graphics.FlushFrame()
 			Screen.Show()
 			// Restore the editor's default foreground and background colors
 			// for IME preedit rendering. Only after Show, which is what
@@ -278,6 +274,13 @@ func draw(ctx context.Context) bool {
 }
 
 func event(tev tcell.Event) {
+	// The message of the echo line stays until the user does something
+	// (see gecore/echo.go). Before the pending updates: a message they add
+	// has not been seen yet.
+	if isUserInput(tev) {
+		gecore.Echo.ClearShown()
+	}
+
 	// treesitter
 	editorleaf.ApplyPendingSyntaxUpdates()
 
@@ -339,4 +342,17 @@ func event(tev tcell.Event) {
 
 	default:
 	}
+}
+
+// isUserInput tells whether tev is an input of the user: a key (a paste
+// comes as keys too), or a mouse button or wheel. A motion of the mouse without a button, a resize
+// and the events posted by ge itself (to wake the loop) are not.
+func isUserInput(tev tcell.Event) bool {
+	switch ev := tev.(type) {
+	case *tcell.EventKey:
+		return true
+	case *tcell.EventMouse:
+		return ev.Buttons() != tcell.ButtonNone
+	}
+	return false
 }

@@ -275,7 +275,15 @@ func keysetOrg(km *keychord.RootNode, editor *editorleaf.Editorleaf) {
 	}
 	km.Bind("Shift+Up").Do(edit(shift(+1, org.PriorityUp)))
 	km.Bind("Shift+Down").Do(edit(shift(-1, org.PriorityDown)))
-	km.Bind("Ctrl+C", ",").Do(func() { promptOrgPriority(editor) })
+	// C-c , is also the zoom out of the images (keyset_editorleaf_common.go):
+	// on an image it makes the image smaller, as in the other modes.
+	km.Bind("Ctrl+C", ",").Do(func() {
+		if editor.OnEmbed() {
+			editor.EmbedZoomOut()
+			return
+		}
+		promptOrgPriority(editor)
+	})
 	km.Bind("Ctrl+C", "Ctrl+Q").Do(func() { promptOrgTags(editor) })
 
 	km.Bind("Ctrl+C", "*").Do(func() { recalcOrgTable(editor) })
@@ -542,6 +550,10 @@ func promptOrgPropertyValue(editor *editorleaf.Editorleaf, pos editbuffer.RowsPo
 // cursor was, to come back. Off a link, orURL hands over to the editor's
 // M-o (a URL in any text).
 func followOrgLink(editor *editorleaf.Editorleaf, orURL bool) {
+	// On an image shown inline: its file with its application.
+	if editor.OpenEmbedExternally() {
+		return
+	}
 	pos := editor.GetRowsPos()
 	rows := orgRows(editor)
 	l, ok := org.LinkAt(rows[pos.RowIndex], pos.ColIndex)
@@ -572,6 +584,11 @@ func followOrgLink(editor *editorleaf.Editorleaf, orURL bool) {
 		path := expandTilde(dest.Path)
 		if !filepath.IsAbs(path) {
 			path = filepath.Join(filepath.Dir(editor.GetPath()), path)
+		}
+		// An image is opened with its application, not as text.
+		if editorleaf.IsImageFile(path) {
+			editor.OpenFileExternally(path)
+			return
 		}
 		editor.SetMarkAtCursor()
 		if _, err := editor.OpenFile(path); err != nil {

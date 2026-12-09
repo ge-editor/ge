@@ -34,6 +34,10 @@ var (
 // The signature is intentionally kept as a single tcell.EventKey argument.
 // Keyboard macro replay uses this function as its dispatch callback.
 func dispatch(ev tcell.EventKey) {
+	// Ctrl+/ of the kitty keyboard protocol is Ctrl+_ of the bindings, ...
+	// (see keychord/normalize_kitty.go): every layer, and the keyboard
+	// macro, sees the key in that form.
+	ev = keychord.NormalizeEvent(ev)
 	leaveModeOverMinibuffer(ev)
 	gecore.KeyLayerManager().Dispatch(ev, onKeyStatus)
 }

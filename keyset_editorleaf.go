@@ -367,9 +367,11 @@ func KeysetEditorleaf(km *keychord.RootNode, editor *editorleaf.Editorleaf) {
 						return
 					}
 					if !utils.ExistsFile(newPath) {
+						// Closed first: the save may ask (an unusual
+						// name), in the minibuffer.
+						mb.Close()
 						editor.ChangeFilePath(newPath)
 						editor.SaveFile()
-						mb.Close()
 						return
 					}
 					mb.SetString(newPath + "\nThe file already exists. Do you want to overwrite it? [y/n]: ")
@@ -383,9 +385,9 @@ func KeysetEditorleaf(km *keychord.RootNode, editor *editorleaf.Editorleaf) {
 					result = keychord.DispatchExecuted
 					switch ev.Str() {
 					case "y", "Y":
+						mb.Close() // see above
 						editor.ChangeFilePath(newPath)
 						editor.SaveFile()
-						mb.Close()
 						return
 					case "n", "N":
 						mb.SetString(newPath)
