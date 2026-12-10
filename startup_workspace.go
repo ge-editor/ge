@@ -65,9 +65,10 @@ func restoreWorkspaces(initial *workspace.Workspace) {
 	loadStartupWorkspaces(initial, gecore.DefaultWork, gecore.WorkFiles, true)
 }
 
-// dirWorkspaceFile returns DIR/<dirname>.ge-workspace when that file exists,
-// and "" otherwise (also for a directory without a usable name, such as "/").
-func dirWorkspaceFile(dir string) string {
+// dirWorkspacePath returns DIR/<dirname>.ge-workspace, the workspace file that
+// "ge DIR" offers to load, whether it exists or not. It returns "" for a
+// directory without a usable name, such as "/".
+func dirWorkspacePath(dir string) string {
 	abs, err := filepath.Abs(dir)
 	if err != nil {
 		return ""
@@ -76,7 +77,16 @@ func dirWorkspaceFile(dir string) string {
 	if base == "" || base == "." || base == string(filepath.Separator) {
 		return ""
 	}
-	path := filepath.Join(abs, base+workspace.FileExt)
+	return filepath.Join(abs, base+workspace.FileExt)
+}
+
+// dirWorkspaceFile returns dirWorkspacePath(dir) when that file exists, and
+// "" otherwise.
+func dirWorkspaceFile(dir string) string {
+	path := dirWorkspacePath(dir)
+	if path == "" {
+		return ""
+	}
 	if info, err := os.Stat(path); err != nil || info.IsDir() {
 		return ""
 	}

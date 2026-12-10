@@ -171,9 +171,9 @@ automatic completion ends when no candidate matches the filter.
 
 ### Recent Work
 
-- Add a read-only hover viewer mark: use `C-SPC` to set or clear its mark and `M-w` to copy the selected region.
-- Keep key sequences in nested read-only viewers working across dispatch layers, including `ESC w` and `ESC <`.
-- Show `info` command output in the F1 minibuffer viewer, and display mark highlights in minibuffer viewers.
+- Suggest the workspace file for the first directory when saving, and prefill the chosen path again after declining an overwrite.
+- Save a workspace with an empty file prompt to the state directory; `ge DIR` can load or create the matching `DIR/<dirname>.ge-workspace` file.
+- Bump the reported version to `v0.1.32`.
 
 ### Planned Features
 
@@ -725,7 +725,10 @@ In Files mode, type attribute terms such as `|modified`, `|untracked`, `|changed
 | Key | Function |
 |---|---|
 | `C-x o`, `[F6]` | Cycle through views |
+| `[F2]` | Rename the symbol through the language server, after reviewing and confirming the proposed edits |
+| `[F3]` | Complete the identifier at the cursor using the language server |
 | `[F4]` | Select the word at the cursor; press again to change its case |
+| `[F5]`, `Alt+z` | Open an interactive shell in the current file's directory |
 | `[Alt+F4]` | Select text between the mark and cursor, then use `[F4]` to change its case |
 | `Delete`, `C-d`, `C-w` (during case selection) | Delete the selection and leave it in the kill buffer |
 | `Alt+]` | Move to the matching bracket, skipping brackets in code comments and strings when supported by the language mode |
