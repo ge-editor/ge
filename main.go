@@ -325,34 +325,14 @@ func event(tev tcell.Event) {
 	case *tcell.EventKey:
 		dispatch(*ev)
 
-	case *tcell.EventMouse:
-		// The leaf under the pointer gets the event (the explorer opens a
-		// file on a click and scrolls with the wheel).
-		tree.DispatchMouse(*ev)
-
-		btn := ev.Buttons()
-		if btn&tcell.WheelDown != 0 {
-			// x, y := ev.Position()
-			// _, y := ev.Position()
-			// gelog.Debug("Mouse", "y", y)
-			// マウスホイール下回転処理
-			// -> 画面の表示開始行（ScrollTop）を +1〜3 行動かす
-			// x, y := ev.Position() を使ってマウスカーソル下の要素だけスクロールさせることも可能
-		}
-
 	default:
 	}
 }
 
 // isUserInput tells whether tev is an input of the user: a key (a paste
-// comes as keys too), or a mouse button or wheel. A motion of the mouse without a button, a resize
-// and the events posted by ge itself (to wake the loop) are not.
+// comes as keys too). A resize and the events posted by ge itself (to wake
+// the loop) are not.
 func isUserInput(tev tcell.Event) bool {
-	switch ev := tev.(type) {
-	case *tcell.EventKey:
-		return true
-	case *tcell.EventMouse:
-		return ev.Buttons() != tcell.ButtonNone
-	}
-	return false
+	_, ok := tev.(*tcell.EventKey)
+	return ok
 }

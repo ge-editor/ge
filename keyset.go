@@ -172,7 +172,9 @@ func init() {
 			tr.MaximizeActive(0.90)
 		}
 	}
-	rootKey.Bind("F6").Do(func() { cycleThroughViews() })
+	// F5: the next leaf (window) of this RootTree. F6 / Alt+F6 go to the next
+	// RootTree / workspace (keyset_workspace.go).
+	rootKey.Bind("F7").Do(func() { cycleThroughViews() })
 	rootKey.Bind("Ctrl+X", "o").Do(func() { cycleThroughViews() })
 
 	leafOpModeFactory := func(switchWindow bool) mode.Mode {

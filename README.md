@@ -59,7 +59,8 @@ The diagram illustrates the concepts.
   - TypeScript (`.ts`, `.mts`, `.cts`) and TSX (`.tsx`)
   - C (`.c`) and C++ (`.cc`, `.cpp`, `.cxx`, `.hpp`, `.hh`, ...); a `.h` file is C++ unless its directory has C sources and no C++ sources
   - PHP (`.php`, `.phtml`, ...; the text outside `<?php ... ?>` is not colored)
-  - HTML (`.html`, `.htm`, `.xhtml`; the code of `<script>` as JavaScript)
+  - HTML (`.html`, `.htm`, `.xhtml`; the code of `<script>` as JavaScript, of `<style>` as CSS)
+  - CSS (`.css`) and SCSS (`.scss`; what the SCSS grammar cannot read, such as `!default` and maps, is partly uncolored)
   - Markdown (without inline elements)
   - Org (`.org`, in every build: no tree-sitter)
 - Search prompt with interactive searching
@@ -118,7 +119,10 @@ Install Phpactor as its documentation says (the `phpactor.phar` of its
 releases, put on `PATH` as `phpactor`). A PHP buffer is also checked with
 `php -l` when it is opened and after every save (`ESC-x lint` checks it at
 once); its errors are shown with the diagnostics of the language server. A
-missing `php` is told once in the echo line. Servers are
+missing `php` is told once in the echo line. CSS and SCSS modes use
+`vscode-css-language-server --stdio`; `ESC-x css-install-tools`
+(`scss-install-tools` in SCSS buffers) installs it with npm
+(`vscode-langservers-extracted`). Servers are
 managed per workspace and project root, and are shut down when the workspace
 closes or ge exits.
 
@@ -145,8 +149,10 @@ unsaved and can be undone through the normal buffer undo history.
 
 The editor also binds `F1` to the hover viewer (or image information when the
 cursor is on an embedded image), `F2` to rename the symbol
-(after checking that rename is available), and `F3` to LSP completion. `F5`
-and `Alt+z` open an interactive shell in the directory of the current file.
+(after checking that rename is available), and `F3` to LSP completion. `Alt+z`
+opens an interactive shell in the directory of the current file. `F5` switches
+to the next workspace, `F6` to the next RootTree in the current workspace, and
+`F7` cycles through views in the current RootTree.
 
 Completion also starts by itself when a trigger character of the language
 server (for example `.` with gopls) is typed. The candidates are listed at the
@@ -171,9 +177,10 @@ automatic completion ends when no candidate matches the filter.
 
 ### Recent Work
 
-- Suggest the workspace file for the first directory when saving, and prefill the chosen path again after declining an overwrite.
-- Save a workspace with an empty file prompt to the state directory; `ge DIR` can load or create the matching `DIR/<dirname>.ge-workspace` file.
-- Bump the reported version to `v0.1.32`.
+- Add CSS and SCSS modes, CSS language-server support, and CSS highlighting inside HTML `<style>` elements.
+- Switch between workspaces and RootTrees with `F5` and `F6`, and cycle views with `F7`.
+- Remove mouse-event handling from the editor, explorer, and core tree interfaces.
+- Bump the reported version to `v0.1.33`.
 
 ### Planned Features
 
@@ -379,6 +386,7 @@ Use `ESC-x` to run an extended command. Type a command name and press Enter; com
 | `go-install-tools` | In Go buffers: install or update gopls, dlv, staticcheck, gotests, impl, and goplay in the terminal. |
 | `javascript-install-tools` | In JavaScript buffers: install or update typescript and typescript-language-server with `npm install -g` in the terminal. |
 | `typescript-install-tools` | In TypeScript and TSX buffers: the same as `javascript-install-tools`. |
+| `css-install-tools` | In CSS buffers (`scss-install-tools` in SCSS buffers): install or update vscode-langservers-extracted (vscode-css-language-server) with `npm install -g` in the terminal. |
 | `! COMMAND` | Run a shell command and insert its standard output at the cursor. |
 | `\| COMMAND` | Send the region between the mark and cursor to a shell command and replace the region with its standard output. |
 
@@ -425,11 +433,13 @@ or `..`.
 | `C-x 5` | Split active view horizontally |
 | `C-x 8` | Switch the split direction of the active view |
 | `C-x 9` | Toggle maximize active view |
-| `C-x o`, `[F6]` | Cycle through views |
+| `C-x o`, `[F7]` | Cycle through views |
+| `[F5]` | Switch to the next workspace |
+| `[F6]` | Switch to the next RootTree in the current workspace |
 | `[F1]` | Show the language server's documentation for the symbol, or image information when on an embedded image. In the viewer, `C-SPC` sets or clears its local mark and `M-w` copies the region |
 | `[F2]` | Rename the symbol through the language server, after reviewing and confirming the proposed edits |
 | `[F3]` | Complete the identifier at the cursor using the language server |
-| `[F5]`, `Alt+z` | Open an interactive shell in the current file's directory |
+| `Alt+z` | Open an interactive shell in the current file's directory |
 | `C-x C-o` | Switch view: press the label shown on a view to select it (`h`, `v`, `k` also work); `C-g` quits |
 | `C-x C-b` | Switch buffer in the active view (prompt). The buffers are listed most recently used first, with each file name and its directory; a state mark shows whether an open buffer is modified, read-only, or deleted on disk |
 | `C-x k` | Close the buffer in this workspace; panes here return to their previous buffers, while other workspaces keep showing it |
@@ -724,11 +734,13 @@ In Files mode, type attribute terms such as `|modified`, `|untracked`, `|changed
 
 | Key | Function |
 |---|---|
-| `C-x o`, `[F6]` | Cycle through views |
+| `C-x o`, `[F7]` | Cycle through views |
+| `[F5]` | Switch to the next workspace |
+| `[F6]` | Switch to the next RootTree in the current workspace |
 | `[F2]` | Rename the symbol through the language server, after reviewing and confirming the proposed edits |
 | `[F3]` | Complete the identifier at the cursor using the language server |
 | `[F4]` | Select the word at the cursor; press again to change its case |
-| `[F5]`, `Alt+z` | Open an interactive shell in the current file's directory |
+| `Alt+z` | Open an interactive shell in the current file's directory |
 | `[Alt+F4]` | Select text between the mark and cursor, then use `[F4]` to change its case |
 | `Delete`, `C-d`, `C-w` (during case selection) | Delete the selection and leave it in the kill buffer |
 | `Alt+]` | Move to the matching bracket, skipping brackets in code comments and strings when supported by the language mode |

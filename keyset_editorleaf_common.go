@@ -198,11 +198,11 @@ func KeysetEditorleafCommon(editorKey *keychord.RootNode, editor *editorleaf.Edi
 	// F3: ESC x lsp-completion, complete the identifier at the cursor, chosen
 	// from the list of the language server.
 	editorKey.Bind("F3").Do(func() { runExCommand(editor, "lsp-completion") })
-	// F5 and Alt+z: ESC x shell, an interactive shell in the directory of the
-	// file. (C-z is the suspend of ge itself, in keyset.go.)
-	editorKey.Bind("F5").Do(func() { runExCommand(editor, "shell") })
+	// Alt+z: ESC x shell, an interactive shell in the directory of the file.
+	// (C-z is the suspend of ge itself, in keyset.go.)
 	editorKey.Bind("Alt+z").Do(func() { runExCommand(editor, "shell") })
-	// F6 Cycle through views
+	// F5 next leaf, F6 next RootTree, Alt+F6 next workspace (keyset.go,
+	// keyset_workspace.go)
 	// F12
 	editorKey.Bind("F12").Do(editor.LspGotoDefinition)
 }

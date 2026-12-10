@@ -35,7 +35,7 @@ ge は用途に合わせたコンポーネントを組み立てられるコア�
 ### 編集
 
 - Emacs 風の操作感、基本的なテキスト編集、Undo / Redo
-- Go、JavaScript（`.js`、`.mjs`、`.cjs`、`.jsx`）、TypeScript（`.ts`、`.mts`、`.cts`）、TSX（`.tsx`）、C（`.c`）、C++（`.cc`、`.cpp`、`.cxx`、`.hpp`、`.hh` など。`.h` は同じディレクトリに C のソースだけがあれば C、それ以外は C++）、PHP（`.php`、`.phtml` など。`<?php ... ?>` の外側のテキストは色付けしない）、Markdown（インライン要素を除く）、Org（全ビルドで Tree-sitter 不使用）のシンタックスハイライト
+- Go、JavaScript（`.js`、`.mjs`、`.cjs`、`.jsx`）、TypeScript（`.ts`、`.mts`、`.cts`）、TSX（`.tsx`）、C（`.c`）、C++（`.cc`、`.cpp`、`.cxx`、`.hpp`、`.hh` など。`.h` は同じディレクトリに C のソースだけがあれば C、それ以外は C++）、PHP（`.php`、`.phtml` など。`<?php ... ?>` の外側のテキストは色付けしない）、HTML（`.html`、`.htm`、`.xhtml`。`<script>` 内は JavaScript、`<style>` 内は CSS として色付け）、CSS（`.css`）、SCSS（`.scss`。`!default` やマップなど SCSS の文法が読めない部分は一部色付けされない）、Markdown（インライン要素を除く）、Org（全ビルドで Tree-sitter 不使用）のシンタックスハイライト
 - インタラクティブ検索、ファイル検索。ファイル検索はワークスペースで最後に利用したディレクトリから始まり、`~` と `~user` を展開
 - 括弧対応、リージョンのコメント切り替え、カーソル位置の URL を開く
 - 関数や Markdown セクションなどの折りたたみ（`C-c @`）
@@ -62,7 +62,7 @@ ge は用途に合わせたコンポーネントを組み立てられるコア�
 
 ## Language Server Protocol
 
-LSP 機能を使うには、現在の言語モードに対応する言語サーバーをインストールし、実行ファイルを `PATH` に通してください。Go モードでは `gopls` を使います。JavaScript・TypeScript・TSX モードでは TypeScript の言語サーバーを使います。`PATH` 上の TypeScript が 7 以上なら `tsc --lsp --stdio`、それより古ければ `typescript-language-server`（`typescript` が必要）です。`ESC-x javascript-install-tools`（TypeScript のバッファでは `typescript-install-tools`）で両方を npm 経由でインストールできます。JavaScript と TypeScript のプロジェクトルートは `tsconfig.json`、`jsconfig.json`、`package.json`、`go.mod`、`.git` から判定します。保存時に自動整形されないため、`lsp-format` を実行してください。C・C++ モードでは `clangd` を使います（C と C++ で 1 つのサーバーを共有）。コンパイルフラグは `compile_commands.json` または `compile_flags.txt` から読み込まれます。C・C++ のプロジェクトルートはこれらのファイルと `.clangd`（および `.git`）から判定します。`clangd` と `clang-format` は OS のパッケージマネージャーでインストールしてください（例: `apt install clangd clang-format`、`brew install llvm`）。プロジェクトに `.clang-format`（または `_clang-format`）があれば保存時に `clang-format` で整形し、無ければそのまま保存します（`lsp-format` で clangd による整形も可能）。PHP モードでは Phpactor（`phpactor language-server`）を使います。PHP のプロジェクトルートは `composer.json`、`.phpactor.json`、`.phpactor.yml` から判定します。Phpactor は公式ドキュメントに従ってインストールし（リリースの `phpactor.phar` を `phpactor` という名前で `PATH` に置く）。PHP のバッファはファイルを開いたときと保存のたびに `php -l` で構文チェックし（`ESC-x lint` で即時実行）、結果は言語サーバーの診断と一緒に表示します。`php` が無い場合はエコー行に一度だけ表示します。サーバーは Workspace とプロジェクトルートごとに管理され、Workspace を閉じるか ge を終了すると停止します。
+LSP 機能を使うには、現在の言語モードに対応する言語サーバーをインストールし、実行ファイルを `PATH` に通してください。Go モードでは `gopls` を使います。JavaScript・TypeScript・TSX モードでは TypeScript の言語サーバーを使います。`PATH` 上の TypeScript が 7 以上なら `tsc --lsp --stdio`、それより古ければ `typescript-language-server`（`typescript` が必要）です。`ESC-x javascript-install-tools`（TypeScript のバッファでは `typescript-install-tools`）で両方を npm 経由でインストールできます。JavaScript と TypeScript のプロジェクトルートは `tsconfig.json`、`jsconfig.json`、`package.json`、`go.mod`、`.git` から判定します。保存時に自動整形されないため、`lsp-format` を実行してください。C・C++ モードでは `clangd` を使います（C と C++ で 1 つのサーバーを共有）。コンパイルフラグは `compile_commands.json` または `compile_flags.txt` から読み込まれます。C・C++ のプロジェクトルートはこれらのファイルと `.clangd`（および `.git`）から判定します。`clangd` と `clang-format` は OS のパッケージマネージャーでインストールしてください（例: `apt install clangd clang-format`、`brew install llvm`）。プロジェクトに `.clang-format`（または `_clang-format`）があれば保存時に `clang-format` で整形し、無ければそのまま保存します（`lsp-format` で clangd による整形も可能）。PHP モードでは Phpactor（`phpactor language-server`）を使います。PHP のプロジェクトルートは `composer.json`、`.phpactor.json`、`.phpactor.yml` から判定します。Phpactor は公式ドキュメントに従ってインストールし（リリースの `phpactor.phar` を `phpactor` という名前で `PATH` に置く）。PHP のバッファはファイルを開いたときと保存のたびに `php -l` で構文チェックし（`ESC-x lint` で即時実行）、結果は言語サーバーの診断と一緒に表示します。`php` が無い場合はエコー行に一度だけ表示します。CSS・SCSS モードでは `vscode-css-language-server --stdio` を使います。`ESC-x css-install-tools`（SCSS のバッファでは `scss-install-tools`）で npm 経由（`vscode-langservers-extracted`）でインストールできます。サーバーは Workspace とプロジェクトルートごとに管理され、Workspace を閉じるか ge を終了すると停止します。
 
 `ESC-x` から実行できるコマンド:
 
@@ -83,7 +83,7 @@ LSP 機能を使うには、現在の言語モードに対応する言語サー�
 
 言語サーバーによっては一部の操作に対応していません。複数ファイルへの変更は検証後に表示され、適用前に確認できます。適用後も未保存状態で、通常のバッファ Undo で取り消せます。
 
-`F1` はホバー（画像上では画像情報）、`F2` は利用可能か確認したうえでのシンボル名変更、`F3` は LSP 補完に割り当てられています。`F5` と `Alt+z` は現在のファイルのディレクトリで対話型シェルを開きます。
+`F1` はホバー（画像上では画像情報）、`F2` は利用可能か確認したうえでのシンボル名変更、`F3` は LSP 補完に割り当てられています。`Alt+z` は現在のファイルのディレクトリで対話型シェルを開きます。`F5` は次の Workspace、`F6` は現在の Workspace 内の次の RootTree、`F7` は現在の RootTree 内のビューに切り替えます。
 
 言語サーバーのトリガー文字（gopls の `.` など）を入力すると、自動補完も始まります。候補はカーソル位置の上下に最大 10 行表示され、残りはスクロールできます。ミニバッファには絞り込み文字列と選択中候補の説明が表示されます。
 
@@ -101,9 +101,10 @@ LSP 機能を使うには、現在の言語モードに対応する言語サー�
 
 ### 最近の変更
 
-- Workspace の保存先入力に、最初のディレクトリに対応する `.ge-workspace` ファイルを初期値として表示
-- 上書きを拒否した場合は選択したパスを再入力欄に引き継ぎ、空欄で確定した場合は状態ディレクトリへ保存
-- 表示バージョンを `v0.1.32` に更新
+- CSS・SCSS モード、CSS 言語サーバー対応、HTML の `<style>` 内の CSS ハイライトを追加
+- `F5` で Workspace、`F6` で RootTree を切り替え、`F7` でビューを順に切り替え
+- Editor、Explorer、Core の Tree インターフェースからマウスイベント処理を削除
+- 表示バージョンを `v0.1.33` に更新
 
 ### 今後の予定
 
@@ -276,6 +277,7 @@ Mark はファイル内の位置などを記録し、以前の作業場所へ戻
 | `go-install-tools` | Go バッファで gopls、dlv、staticcheck、gotests、impl、goplay をターミナルにインストール・更新 |
 | `javascript-install-tools` | JavaScript バッファで npm を使って typescript と typescript-language-server をインストール・更新 |
 | `typescript-install-tools` | TypeScript・TSX バッファで `javascript-install-tools` と同じ |
+| `css-install-tools` | CSS バッファ（SCSS バッファでは `scss-install-tools`）で npm を使って vscode-langservers-extracted（vscode-css-language-server）をインストール・更新 |
 | `! COMMAND` | シェルコマンドを実行し、標準出力をカーソル位置に挿入 |
 | `\| COMMAND` | マークとカーソル間のリージョンをシェルコマンドに渡し、標準出力で置換 |
 
@@ -317,7 +319,9 @@ Mark はファイル内の位置などを記録し、以前の作業場所へ戻
 | `C-x 3` | 左右に分割 |
 | `C-x 0` | アクティブビューを閉じる |
 | `C-x 1` | アクティブビュー以外を閉じる |
-| `C-x o`、`F6` | ビューを順に切り替える |
+| `C-x o`、`F7` | ビューを順に切り替える |
+| `F5` | 次の Workspace に切り替える |
+| `F6` | 現在の Workspace 内の次の RootTree に切り替える |
 | `C-x C-o` | ビューをラベルで切り替える（`h`、`v`、`k` も使用可。`C-g` で終了） |
 | `C-x C-b` | アクティブビューのバッファを切り替える（最近使った順に一覧表示。変更済み、読み取り専用、ディスク上で削除済みのバッファには状態マークを表示） |
 | `C-x k` | この Workspace のバッファを閉じる。他 Workspace では表示を維持 |
@@ -499,12 +503,14 @@ Files モードでは `|modified`、`|untracked`、`|changed`、`|open`、`|dirt
 
 | キー | 機能 |
 |---|---|
-| `C-x o`、`F6` | ビューを順に切り替える |
+| `C-x o`、`F7` | ビューを順に切り替える |
+| `F5` | 次の Workspace に切り替える |
+| `F6` | 現在の Workspace 内の次の RootTree に切り替える |
 | `F1` | カーソル位置のシンボルの説明を表示（画像上では画像情報）。ビューアーでは `C-SPC` でローカルマークを設定・解除し、`M-w` でリージョンをコピー |
 | `F2` | 言語サーバーでシンボル名を変更（提案された変更を確認して適用） |
 | `F3` | 言語サーバーでカーソル位置の識別子を補完 |
 | `F4` | カーソル位置の単語を選択。再度押すと大文字小文字を変換 |
-| `F5`、`Alt+z` | 現在のファイルのディレクトリで対話型シェルを開く |
+| `Alt+z` | 現在のファイルのディレクトリで対話型シェルを開く |
 | `Alt+F4` | マークとカーソル間を選択し、`F4` で大文字小文字を変換 |
 | 選択中の `Delete`、`C-d`、`C-w` | 選択を削除して kill buffer に残す |
 | `Alt+]` | 言語モードが対応する場合、コメントや文字列中を除いて対応する括弧へ移動 |

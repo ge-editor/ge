@@ -39,6 +39,8 @@ func init() {
 	lang.Modes.Register(mode.NewPHPMode())
 	lang.Modes.Register(mode.NewMarkdownMode())
 	lang.Modes.Register(mode.NewHTMLMode())
+	lang.Modes.Register(mode.NewCSSMode())
+	lang.Modes.Register(mode.NewSCSSMode())
 	lang.Modes.Register(mode.NewOrgMode())
 
 	// ----------------------------------

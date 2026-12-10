@@ -22,6 +22,39 @@ import (
 func init() {
 	// C-x p : Switch workspace / root tree
 	rootKey.Bind("Ctrl+X", "p").Do(switchWorkspaceMenu)
+
+	// F6 : the next RootTree of the current workspace
+	rootKey.Bind("F6").Do(func() {
+		e, ok := workspace.NextRootTree()
+		if !ok {
+			if w := workspace.Current(); w != nil {
+				gecore.Echo.AddText("No other RootTree in workspace " + w.Name)
+			}
+			return
+		}
+		switchToEntry(e)
+	})
+	// Alt+F6 : the next workspace, at the RootTree that was displayed last
+	// in it
+	rootKey.Bind("F5").Do(func() {
+		e, ok := workspace.NextWorkspace()
+		if !ok {
+			gecore.Echo.AddText("No other workspace")
+			return
+		}
+		switchToEntry(e)
+	})
+}
+
+// switchToEntry displays e (F6, Alt+F6) and shows "workspace.roottree" in
+// the echo line. (While the minibuffer is active its layer takes every key,
+// so these keys do not get here.)
+func switchToEntry(e workspace.Entry) {
+	if err := workspace.Switch(e); err != nil {
+		gecore.Echo.AddText(err.Error())
+		return
+	}
+	gecore.Echo.AddText(e.String())
 }
 
 // Switch menu:
