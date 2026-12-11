@@ -4,9 +4,9 @@ go 1.26.4
 
 require (
 	github.com/gdamore/tcell/v3 v3.6.0
-	github.com/ge-editor/editorleaf v0.1.33
+	github.com/ge-editor/editorleaf v0.1.34
 	github.com/ge-editor/explorerleaf v0.1.33
-	github.com/ge-editor/gecore v0.1.33
+	github.com/ge-editor/gecore v0.1.34
 	github.com/ge-editor/gelog v0.1.17
 	github.com/ge-editor/keychord v0.1.31
 	github.com/ge-editor/language v0.1.33
