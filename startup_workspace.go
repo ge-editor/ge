@@ -54,7 +54,7 @@ func restoreWorkspaces(initial *workspace.Workspace) {
 	}
 	if !gecore.DefaultWork && len(gecore.WorkFiles) == 0 {
 		if len(gecore.WorkSpaces) == 0 {
-			workspace.SetDefault(initial)
+			setDefaultWorkspace(initial)
 			return
 		}
 		if path := dirWorkspaceFile(gecore.WorkSpaces[0]); path != "" {
@@ -65,9 +65,11 @@ func restoreWorkspaces(initial *workspace.Workspace) {
 	loadStartupWorkspaces(initial, gecore.DefaultWork, gecore.WorkFiles, true)
 }
 
-// dirWorkspacePath returns DIR/<dirname>.ge-workspace, the workspace file that
-// "ge DIR" offers to load, whether it exists or not. It returns "" for a
-// directory without a usable name, such as "/".
+// dirWorkspacePath returns DIR/<name>.ge-workspace, the workspace file that
+// "ge DIR" offers to load, whether it exists or not. <name> is the name of the
+// workspace that "ge DIR" makes: the directory name made a valid name
+// (workspace.SanitizeName; "a.a" is "a_a"). It returns "" for a directory
+// without a usable name, such as "/".
 func dirWorkspacePath(dir string) string {
 	abs, err := filepath.Abs(dir)
 	if err != nil {
@@ -77,7 +79,7 @@ func dirWorkspacePath(dir string) string {
 	if base == "" || base == "." || base == string(filepath.Separator) {
 		return ""
 	}
-	return filepath.Join(abs, base+workspace.FileExt)
+	return filepath.Join(abs, workspace.SanitizeName(base)+workspace.FileExt)
 }
 
 // dirWorkspaceFile returns dirWorkspacePath(dir) when that file exists, and
@@ -125,7 +127,7 @@ func loadStartupWorkspaces(initial *workspace.Workspace, defaultWork bool, workF
 	if err := initial.Rename(startupWorkspaceName); err != nil {
 		echoWorkspaceError(err.Error())
 		if fallbackDefault {
-			workspace.SetDefault(initial)
+			setDefaultWorkspace(initial)
 		}
 		return
 	}
@@ -175,7 +177,7 @@ func loadStartupWorkspaces(initial *workspace.Workspace, defaultWork bool, workF
 			gelog.Error(err.Error())
 		}
 		if fallbackDefault {
-			workspace.SetDefault(initial)
+			setDefaultWorkspace(initial)
 		}
 		return
 	}
@@ -196,7 +198,7 @@ func loadStartupWorkspaces(initial *workspace.Workspace, defaultWork bool, workF
 		// answer to "Load workspace file?" can come later): remove it.
 		initial.DiscardInitialFile()
 	}
-	workspace.SetDefault(defaultLoaded) // no-op when only --work files were loaded
+	setDefaultWorkspace(defaultLoaded) // no-op when only --work files were loaded
 
 	// Loaded workspaces were just read from their files: do not rewrite them
 	// until they change.
@@ -252,6 +254,19 @@ func workspaceFilePath(given string) string {
 		}
 	}
 	return path
+}
+
+// setDefaultWorkspace makes w the default workspace (workspace.SetDefault),
+// which also gives it the name "default". When another workspace already
+// has that name, w keeps its own and the echo area says so. Nothing is done
+// for nil.
+func setDefaultWorkspace(w *workspace.Workspace) {
+	if w == nil {
+		return
+	}
+	if err := workspace.SetDefault(w); err != nil {
+		echoWorkspaceError(fmt.Sprintf("default workspace %s: %v", w.Name, err))
+	}
 }
 
 func echoWorkspaceError(msg string) {

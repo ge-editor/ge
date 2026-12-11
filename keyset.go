@@ -98,6 +98,9 @@ func init() {
 	})
 
 	rootKey.Bind("Ctrl+Z").Do(func() { screen.Get().Suspend() })
+	// F8: an interactive shell in the directory of the current workspace
+	// (workspace_shell.go). `exit` returns to ge. Ctrl+Z above stops ge.
+	rootKey.Bind("F8").Do(openWorkspaceShell)
 
 	// ----------------------------
 	// Execute extended command

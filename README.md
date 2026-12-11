@@ -150,7 +150,9 @@ unsaved and can be undone through the normal buffer undo history.
 The editor also binds `F1` to the hover viewer (or image information when the
 cursor is on an embedded image), `F2` to rename the symbol
 (after checking that rename is available), and `F3` to LSP completion. `Alt+z`
-opens an interactive shell in the directory of the current file. `F5` switches
+opens an interactive shell in the directory of the current file, and `F8` one
+in the directory of the current workspace (see "Shell in the workspace
+directory"). `F5` switches
 to the next workspace, `F6` to the next RootTree in the current workspace, and
 `F7` cycles through views in the current RootTree.
 
@@ -177,10 +179,12 @@ automatic completion ends when no candidate matches the filter.
 
 ### Recent Work
 
-- Add CSS and SCSS modes, CSS language-server support, and CSS highlighting inside HTML `<style>` elements.
-- Switch between workspaces and RootTrees with `F5` and `F6`, and cycle views with `F7`.
-- Remove mouse-event handling from the editor, explorer, and core tree interfaces.
-- Bump the reported version to `v0.1.33`.
+- Open an interactive shell in the current workspace directory with `F8`.
+- Detect files changed outside ge, with an option to stop watching a buffer using `disk-watch`.
+- Save workspaces under names derived from their files; rename saved workspace files along with their workspace names.
+- Ask for a save path when quitting a workspace whose file has not been chosen.
+- Sanitize workspace and RootTree names for use as file names.
+- Bump the reported version to `v0.1.34`.
 
 ### Planned Features
 
@@ -303,7 +307,7 @@ A Workspace and the layout of each of its RootTrees can be saved in a workspace 
 ```bash
 ge --work project.ge-workspace   # Load a workspace file (repeatable)
 ge --default-work                # Restore the default workspace
-ge DIR                           # Load DIR/<dirname>.ge-workspace after a y/n, if it exists
+ge DIR                           # Load DIR/<name>.ge-workspace after a y/n, if it exists
 ```
 
 ### Workspace files
@@ -311,12 +315,28 @@ ge DIR                           # Load DIR/<dirname>.ge-workspace after a y/n, 
 - `--work FILE` (or `--work=FILE`) loads `FILE`. With several `--work` options, the first one is displayed.
 - Every workspace is saved automatically: ge checks them every 5 seconds, writes only files for workspaces that changed, and saves once more when quitting. A workspace loaded with `--work` is saved back to its file.
 - The default workspace is saved to `default.ge-workspace` in the state directory (`~/.local/state/ge/` on Linux, next to `marks.json`). Without `--default-work`, the saved file is not read, but a normal start still replaces it, so `--default-work` restores the last session.
-- `ge DIR` (a directory argument, without `--work` and `--default-work`): if `DIR/<dirname>.ge-workspace` exists (for `ge .` in `~/go/hyo`, `hyo.ge-workspace`), ge asks `[y/n]` whether to load it. Without the file, or after `n`, the workspace is named after the directory (`hyo.main`) as before, but it is not the default workspace: `default.ge-workspace` is left alone, and its file is undecided like that of a workspace created in the switch menu (see below). `ge` and `ge FILE` still use the default workspace.
-- A workspace created in the switch menu has no file yet. It is saved to `workspaces/<name>.ge-workspace` in the state directory (the name is URL-escaped). When quitting, ge asks for the file of every workspace whose file was not chosen, like `C-x C-w` does for a buffer; empty input keeps the state-directory file. `.ge-workspace` is appended when the name does not end with it, including for `--work`.
+- `ge DIR` (a directory argument, without `--work` and `--default-work`): if `DIR/<name>.ge-workspace` exists, where `<name>` is the directory name made a valid workspace name (for `ge .` in `~/go/hyo`, `hyo.ge-workspace`; in `~/go/a.a`, `a_a.ge-workspace`), ge asks `[y/n]` whether to load it. Without the file, or after `n`, the workspace is named after the directory (`hyo.main`, `a_a.main`) as before, but it is not the default workspace: `default.ge-workspace` is left alone, and its file is undecided like that of a workspace created in the switch menu (see below). `ge` and `ge FILE` still use the default workspace.
+- A workspace created in the switch menu has no file yet. Until one is chosen, it is saved to `workspaces/<ID>.ge-workspace` in the state directory (named after the ID of the workspace, so a rename does not move it). `.ge-workspace` is appended when the name does not end with it, including for `--work`.
+
+### Choosing the file when quitting
+
+When quitting, ge asks for the file of every workspace whose file was not chosen, like `C-x C-w` does for a buffer (`File to save workspace NAME in`). `workspace-save` asks the same way. The input starts with a suggested file that is named after the workspace; Enter saves there, and `C-u` removes it.
+
+| Workspace | Suggested file |
+|---|---|
+| `ge DIR` (not saved) | `DIR/<workspace name>.ge-workspace`: `./a_a.ge-workspace` for `ge .` in `a.a/`, the file `ge DIR` looks for |
+| Created in the switch menu | `<working directory>/<workspace name>.ge-workspace` |
+| The default workspace, renamed | `<working directory>/<workspace name>.ge-workspace` |
+
+After a rename, the new name is used (`./rename.ge-workspace`). The suggestion is shown relative to the working directory when it is under it, and as an absolute path otherwise. Empty input keeps the state-directory file; for the renamed default workspace, it gives the name `default` back and keeps `default.ge-workspace`.
+
+The default workspace is always named `default`. Renamed to another name (`workspace-or-roottree-rename`), it is asked for like a workspace without a file. When a file is chosen, the workspace (with its ID and marks) moves there and `default.ge-workspace` is removed; the next `ge` starts a new default workspace. Renamed back to `default`, it is not asked for.
 
 ### Names
 
-- A workspace and one of its RootTrees are written as `workspace-name.roottreename`. Neither name may contain a `.`.
+- The name of a saved workspace is the name of its file without `.ge-workspace`: `ge-dev.ge-workspace` is the workspace `ge-dev`. The file does not store the name (a `"name"` in it is ignored), so renaming the file renames the workspace. A `.` and the characters that a name may not have are replaced with `_` (`my.proj.ge-workspace` is `my_proj`).
+- A workspace whose file was not chosen yet has a provisional name: the directory name for `ge DIR`, `default` for `ge`, the name typed in the switch menu. Its file in the state directory keeps it (`"name"`), and it names the suggested file (see above).
+- A workspace and one of its RootTrees are written as `workspace-name.roottreename`. Neither name may contain a `.`, nor `/ \ : * ? " < > |` or a control character (the workspace name is a file name, on Windows too). A name typed with one of them is asked for again.
 - Two workspaces may have the same name only when both have a file and the files differ. A RootTree name must be unique within its workspace.
 
 ### Workspace commands
@@ -325,8 +345,18 @@ Use `ESC-x` to run these commands:
 
 - `workspace-save [FILE]` saves the current workspace, to `FILE` if given (an existing file is only overwritten after a y/n confirmation). Without `FILE`, it saves to the workspace's current file; if none was chosen yet, ge asks for one.
 - `workspace-set-scope [FEATURE] [all|workspaces|current|inherit]` shows or sets the PathScope of the current workspace (see "Mark list scope"). `workspace-set-scope current` sets the default of the workspace, `workspace-set-scope mark all` sets one feature, and `inherit` removes an entry. In the `ESC x` popup, choosing a feature lists its values (the first item, the feature alone, shows its scope), and choosing a value only writes it into the input: press Enter again to run it. The setting is saved in the workspace file.
-- `workspace-or-roottree-rename [TARGET] [NEWNAME]` renames a workspace (`TARGET` is `workspace-name`) or a RootTree (`workspace-name.roottreename`). Without `NEWNAME`, ge asks for it, starting from the old name. Choosing a target in the `ESC x` popup writes it into the input, so `NEWNAME` can be typed after it. Without `TARGET`, it renames the current workspace. When several workspaces have the name, the current one is used.
+- `workspace-or-roottree-rename [TARGET] [NEWNAME]` renames a workspace (`TARGET` is `workspace-name`) or a RootTree (`workspace-name.roottreename`). Without `NEWNAME`, ge asks for it, starting from the old name. Choosing a target in the `ESC x` popup writes it into the input, so `NEWNAME` can be typed after it. Without `TARGET`, it renames the current workspace. When several workspaces have the name, the current one is used. Renaming a saved workspace renames its file in the same directory (`a.ge-workspace` becomes `b.ge-workspace`); an existing file is not overwritten, and the marks follow the new file. A workspace without a file changes its provisional name only, and the default workspace keeps `default.ge-workspace` (see "Choosing the file when quitting").
 - Files given on the command line are not part of the restored layout: the first one is opened in the active view.
+
+### Shell in the workspace directory
+
+`F8` opens an interactive shell, like `Alt+z`, in the directory of the current workspace (the workspace of the RootTree being displayed, whatever view has the focus). `exit` returns to ge. `Ctrl+Z` still suspends ge (job control).
+
+| Workspace | Directory |
+|---|---|
+| File not chosen yet (the renamed default workspace too) | The directory of the suggested file: `./a.a` for `ge .` in `a.a/`; the working directory for a workspace created in the switch menu and for the renamed default workspace |
+| File chosen | The directory of its `.ge-workspace` file; for the default workspace, the state directory (`~/.local/state/ge`) |
+| Otherwise (the directory does not exist) | `~/.local/state/ge/workspaces`, created when missing |
 
 ### Cursor positions
 
@@ -379,6 +409,7 @@ Use `ESC-x` to run an extended command. Type a command name and press Enter; com
 | `language NAME` | Set the active buffer's language mode. Press Enter after `language` to browse available modes, or type a mode name. |
 | `info` | Show editor information in the F1 minibuffer viewer. |
 | `reload-file` | Reload the file from disk, replacing the buffer. |
+| `disk-watch [on\|off]` | Watch the file of the buffer for changes on disk, or stop watching it (without an argument, switch). See below. |
 | `shell` | Open an interactive shell in the directory of the current file. |
 | `recent-open` | Choose a recently opened file from a list. In the filter, `\|all`, `\|workspaces`, `\|current` change the scope. |
 | `multiple-cursors` | Define multiple cursors (see "Multiple cursors"). |
@@ -391,6 +422,18 @@ Use `ESC-x` to run an extended command. Type a command name and press Enter; com
 | `\| COMMAND` | Send the region between the mark and cursor to a shell command and replace the region with its standard output. |
 
 For example, select a region by setting the mark with `C-space` and moving the cursor, then run `ESC-x | sort -u`. A failed command or a successful command with no output leaves the region unchanged.
+
+### Files changed on disk
+
+ge looks at the file of the active editor every 2 seconds. When another program changed it, ge asks `Reload it? (i: stop watching) [y/n/i]`:
+
+| Key | Action |
+|---|---|
+| `y` | Reload the file (unsaved changes are discarded) |
+| `n` | Keep the buffer; ge asks again when the file changes once more |
+| `i` | Stop watching the file for this buffer until it is closed. The state mark shows `~-` (`~*` when modified) instead of `--` (`**`). `ESC-x disk-watch` watches it again |
+
+Saving still checks the file: when it was changed on disk after it was read, ge asks before overwriting it, also when it is not watched. A file deleted on disk is marked `DD`; for a buffer that is not watched, ge does not stop to tell it.
 
 ## List of Keybindings
 
@@ -440,6 +483,7 @@ or `..`.
 | `[F2]` | Rename the symbol through the language server, after reviewing and confirming the proposed edits |
 | `[F3]` | Complete the identifier at the cursor using the language server |
 | `Alt+z` | Open an interactive shell in the current file's directory |
+| `[F8]` | Open an interactive shell in the directory of the current workspace |
 | `C-x C-o` | Switch view: press the label shown on a view to select it (`h`, `v`, `k` also work); `C-g` quits |
 | `C-x C-b` | Switch buffer in the active view (prompt). The buffers are listed most recently used first, with each file name and its directory; a state mark shows whether an open buffer is modified, read-only, or deleted on disk |
 | `C-x k` | Close the buffer in this workspace; panes here return to their previous buffers, while other workspaces keep showing it |
@@ -741,6 +785,7 @@ In Files mode, type attribute terms such as `|modified`, `|untracked`, `|changed
 | `[F3]` | Complete the identifier at the cursor using the language server |
 | `[F4]` | Select the word at the cursor; press again to change its case |
 | `Alt+z` | Open an interactive shell in the current file's directory |
+| `[F8]` | Open an interactive shell in the directory of the current workspace |
 | `[Alt+F4]` | Select text between the mark and cursor, then use `[F4]` to change its case |
 | `Delete`, `C-d`, `C-w` (during case selection) | Delete the selection and leave it in the kill buffer |
 | `Alt+]` | Move to the matching bracket, skipping brackets in code comments and strings when supported by the language mode |

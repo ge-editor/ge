@@ -83,7 +83,7 @@ LSP 機能を使うには、現在の言語モードに対応する言語サー�
 
 言語サーバーによっては一部の操作に対応していません。複数ファイルへの変更は検証後に表示され、適用前に確認できます。適用後も未保存状態で、通常のバッファ Undo で取り消せます。
 
-`F1` はホバー（画像上では画像情報）、`F2` は利用可能か確認したうえでのシンボル名変更、`F3` は LSP 補完に割り当てられています。`Alt+z` は現在のファイルのディレクトリで対話型シェルを開きます。`F5` は次の Workspace、`F6` は現在の Workspace 内の次の RootTree、`F7` は現在の RootTree 内のビューに切り替えます。
+`F1` はホバー（画像上では画像情報）、`F2` は利用可能か確認したうえでのシンボル名変更、`F3` は LSP 補完に割り当てられています。`Alt+z` は現在のファイルのディレクトリで、`F8` は現在の Workspace のディレクトリで対話型シェルを開きます（「[Workspace のディレクトリで開くシェル](#workspace-のディレクトリで開くシェル)」を参照）。`F5` は次の Workspace、`F6` は現在の Workspace 内の次の RootTree、`F7` は現在の RootTree 内のビューに切り替えます。
 
 言語サーバーのトリガー文字（gopls の `.` など）を入力すると、自動補完も始まります。候補はカーソル位置の上下に最大 10 行表示され、残りはスクロールできます。ミニバッファには絞り込み文字列と選択中候補の説明が表示されます。
 
@@ -101,10 +101,12 @@ LSP 機能を使うには、現在の言語モードに対応する言語サー�
 
 ### 最近の変更
 
-- CSS・SCSS モード、CSS 言語サーバー対応、HTML の `<style>` 内の CSS ハイライトを追加
-- `F5` で Workspace、`F6` で RootTree を切り替え、`F7` でビューを順に切り替え
-- Editor、Explorer、Core の Tree インターフェースからマウスイベント処理を削除
-- 表示バージョンを `v0.1.33` に更新
+- `F8` で現在の Workspace のディレクトリに対話型シェルを起動
+- 外部で変更されたファイルを検知し、`disk-watch` でバッファごとに検知を停止・再開
+- Workspace 名を保存先ファイル名に連動させ、名前変更時にファイルも変更
+- 保存先未決定の Workspace は終了時に保存先を選択
+- Workspace と RootTree の名前をファイル名に使える形式に変換
+- 表示バージョンを `v0.1.34` に更新
 
 ### 今後の予定
 
@@ -210,7 +212,7 @@ Workspace と各 RootTree のレイアウトは Workspace ファイルに保存�
 ```bash
 ge --work project.ge-workspace   # Workspace ファイルを読み込む（複数指定可能）
 ge --default-work                # 既定 Workspace を復元
-ge DIR                           # DIR/<dirname>.ge-workspace があれば確認後に読み込む
+ge DIR                           # DIR/<name>.ge-workspace があれば確認後に読み込む
 ```
 
 ### Workspace ファイル
@@ -218,12 +220,28 @@ ge DIR                           # DIR/<dirname>.ge-workspace があれば確認
 - `--work FILE` または `--work=FILE` で FILE を読み込みます。複数指定した場合、最初の Workspace を表示します。
 - ge は 5 秒ごとに Workspace を確認し、変更されたファイルだけを保存します。終了時にも保存します。`--work` で読み込んだ Workspace は同じファイルに保存されます。
 - 既定 Workspace は状態ディレクトリの `default.ge-workspace` に保存されます（Linux では `~/.local/state/ge/`、`marks.json` と同じ場所）。`--default-work` なしでは保存ファイルを読み込みませんが、通常起動でも最後に上書き保存されます。`--default-work` で前回の状態を復元できます。
-- `--work` と `--default-work` を付けずにディレクトリ `DIR` を渡すと、`DIR/<dirname>.ge-workspace` が存在する場合に読み込むか `[y/n]` で確認します（`~/go/hyo` で `ge .` を実行した場合は `hyo.ge-workspace`）。ファイルがない場合や `n` を選んだ場合、従来どおりディレクトリ名（例: `hyo.main`）の Workspace を開きますが、既定 Workspace とは別扱いです。`default.ge-workspace` は変更されません。`ge` と `ge FILE` は引き続き既定 Workspace を使います。
-- 切り替えメニューで作成した Workspace は、最初はファイルを持ちません。状態ディレクトリの `workspaces/<name>.ge-workspace`（名前は URL エスケープ）に保存されます。ファイル未選択の Workspace は終了時に保存先を尋ねます。空入力なら状態ディレクトリ内のファイルを使います。名前が `.ge-workspace` で終わらない場合は拡張子が追加されます（`--work` も同様）。
+- `--work` と `--default-work` を付けずにディレクトリ `DIR` を渡すと、`DIR/<name>.ge-workspace` が存在する場合に読み込むか `[y/n]` で確認します。`<name>` はディレクトリ名を Workspace 名として使える形にしたものです（`~/go/hyo` で `ge .` を実行した場合は `hyo.ge-workspace`、`~/go/a.a` では `a_a.ge-workspace`）。ファイルがない場合や `n` を選んだ場合、従来どおりディレクトリ名（例: `hyo.main`、`a_a.main`）の Workspace を開きますが、既定 Workspace とは別扱いです。`default.ge-workspace` は変更されません。`ge` と `ge FILE` は引き続き既定 Workspace を使います。
+- 切り替えメニューで作成した Workspace は、最初はファイルを持ちません。保存先が決まるまでは状態ディレクトリの `workspaces/<ID>.ge-workspace` に保存されます（Workspace の ID で名付けるので、名前を変えても移動しません）。名前が `.ge-workspace` で終わらない場合は拡張子が追加されます（`--work` も同様）。
+
+### 終了時の保存先の選択
+
+ファイル未選択の Workspace は、終了時に `C-x C-w` と同様に保存先を尋ねます（`File to save workspace NAME in`）。`workspace-save` も同じように尋ねます。入力欄には Workspace 名から作った保存先の提案が入っています。Enter でそこに保存し、`C-u` で消せます。
+
+| Workspace | 提案される保存先 |
+|---|---|
+| `ge DIR`（未保存） | `DIR/<Workspace 名>.ge-workspace`。`a.a/` で `ge .` なら `./a_a.ge-workspace`（`ge DIR` が探すファイル） |
+| 切り替えメニューで作成 | `<作業ディレクトリ>/<Workspace 名>.ge-workspace` |
+| 名前を変えた既定 Workspace | `<作業ディレクトリ>/<Workspace 名>.ge-workspace` |
+
+名前を変えた後は新しい名前を使います（`./rename.ge-workspace`）。提案は作業ディレクトリの下にあれば相対パスで、それ以外は絶対パスで表示します。空入力なら状態ディレクトリ内のファイルを使います。名前を変えた既定 Workspace では、名前を `default` に戻して `default.ge-workspace` を使い続けます。
+
+既定 Workspace の名前は常に `default` です。`workspace-or-roottree-rename` で別の名前にすると、ファイル未選択の Workspace と同じく終了時に保存先を尋ねます。保存先を選ぶと、Workspace（ID と mark を含む）はそのファイルに移り、`default.ge-workspace` は削除されます。次の `ge` では新しい既定 Workspace になります。名前を `default` に戻した場合は尋ねません。
 
 ### 名前
 
-- Workspace とその RootTree は `workspace-name.roottreename` の形式で表します。どちらの名前にも `.` は使えません。
+- 保存済みの Workspace の名前は、ファイル名から `.ge-workspace` を除いたものです（`ge-dev.ge-workspace` は Workspace `ge-dev`）。ファイルには名前を保存しません（ファイル内の `"name"` は無視します）。ファイル名を変えると Workspace 名も変わります。`.` と名前に使えない文字は `_` に置き換えます（`my.proj.ge-workspace` は `my_proj`）。
+- 保存先が未決定の Workspace は仮の名前を持ちます。`ge DIR` ではディレクトリ名、`ge` では `default`、切り替えメニューでは入力した名前です。仮の名前は状態ディレクトリ内のファイルに保存され（`"name"`）、保存先の提案に使われます（上記参照）。
+- Workspace とその RootTree は `workspace-name.roottreename` の形式で表します。どちらの名前にも `.`、`/ \ : * ? " < > |`、制御文字は使えません（Workspace 名はファイル名になるため。Windows も含みます）。これらを含む名前を入力すると、もう一度尋ねます。
 - 同じ名前の Workspace を複数作れるのは、両方に異なるファイルが指定されている場合です。RootTree 名は同じ Workspace 内で一意にします。
 
 ### Workspace コマンド
@@ -232,8 +250,18 @@ ge DIR                           # DIR/<dirname>.ge-workspace があれば確認
 
 - `workspace-save [FILE]` — 現在の Workspace を保存します。FILE があればそこへ保存し、既存ファイルは上書き前に確認します。省略時は現在のファイルへ保存します。未選択なら保存先を尋ねます。
 - `workspace-set-scope [FEATURE] [all|workspaces|current|inherit]` — 現在の Workspace の PathScope を表示・設定します（「[マーク一覧の範囲](#マーク一覧の範囲-pathscope)」を参照）。`current` は Workspace の既定値、`mark all` は機能別の設定です。`inherit` は個別設定を削除します。`ESC-x` の候補から機能や値を選ぶと入力欄に挿入されるので、Enter をもう一度押して実行します。設定は Workspace ファイルに保存されます。
-- `workspace-or-roottree-rename [TARGET] [NEWNAME]` — Workspace（`workspace-name`）または RootTree（`workspace-name.roottreename`）の名前を変更します。NEWNAME を省略すると旧名を初期値として尋ねます。TARGET を省略すると現在の Workspace を変更します。同名 Workspace が複数ある場合は現在のものを対象にします。
+- `workspace-or-roottree-rename [TARGET] [NEWNAME]` — Workspace（`workspace-name`）または RootTree（`workspace-name.roottreename`）の名前を変更します。NEWNAME を省略すると旧名を初期値として尋ねます。TARGET を省略すると現在の Workspace を変更します。同名 Workspace が複数ある場合は現在のものを対象にします。保存済みの Workspace の名前を変えると、同じディレクトリ内でファイル名も変わります（`a.ge-workspace` が `b.ge-workspace` になります）。既存のファイルは上書きせず、mark は新しいファイルに追従します。ファイル未選択の Workspace は仮の名前だけが変わり、既定 Workspace は `default.ge-workspace` のままです（「終了時の保存先の選択」を参照）。
 - コマンドラインで指定したファイルは復元レイアウトの一部ではありません。最初のファイルはアクティブビューで開きます。
+
+### Workspace のディレクトリで開くシェル
+
+`F8` は `Alt+z` と同じ対話型シェルを、現在の Workspace（表示中の RootTree の Workspace。フォーカスのあるビューの種類は問いません）のディレクトリで開きます。`exit` で ge に戻ります。`Ctrl+Z` はこれまでどおり ge を一時停止します（ジョブ制御）。
+
+| Workspace | ディレクトリ |
+|---|---|
+| 保存先が未決定（名前を変えた既定 Workspace を含む） | 提案される保存先のディレクトリ。`a.a/` で `ge .` なら `./a.a`。切り替えメニューで作成したものと名前を変えた既定 Workspace は作業ディレクトリ |
+| 保存先が決定済み | `.ge-workspace` ファイルのディレクトリ。既定 Workspace は状態ディレクトリ（`~/.local/state/ge`） |
+| 上記以外（ディレクトリが存在しない場合） | `~/.local/state/ge/workspaces`（なければ作成） |
 
 ### カーソル位置
 
@@ -270,6 +298,7 @@ Mark はファイル内の位置などを記録し、以前の作業場所へ戻
 | `language NAME` | アクティブバッファの言語モードを設定。`language` の後 Enter で一覧表示 |
 | `info` | エディター情報を F1 のミニバッファビューアーに表示 |
 | `reload-file` | ディスクからファイルを読み直してバッファを置き換える |
+| `disk-watch [on\|off]` | バッファのファイルについて、ディスク上の変更を検知するかを設定（引数なしで切り替え）。下記参照 |
 | `shell` | 現在のファイルのディレクトリで対話型シェルを開く |
 | `recent-open` | 最近開いたファイルの一覧から選択。`\|all`、`\|workspaces`、`\|current` で範囲を変更 |
 | `multiple-cursors` | 複数カーソルを定義（「[複数カーソル](#複数カーソル)」を参照） |
@@ -283,13 +312,18 @@ Mark はファイル内の位置などを記録し、以前の作業場所へ戻
 
 例: `C-space` でマークを設定してカーソルを移動し、`ESC-x | sort -u` を実行します。コマンドが失敗した場合や出力がない場合、リージョンは変更されません。
 
-## プロジェクト状況
+### ディスク上で変更されたファイル
 
-### 最近の変更
+ge はアクティブなエディターのファイルを 2 秒ごとに確認します。他のプログラムが変更すると `Reload it? (i: stop watching) [y/n/i]` と尋ねます。
 
-- 読み取り専用のホバー表示にローカルマークを追加。`C-SPC` で設定・解除し、`M-w` で選択範囲をコピーできます。
-- 読み取り専用ビュー内のキーシーケンスを各ディスパッチ層で維持し、`ESC w` や `ESC <` を正しく処理します。
-- `info` コマンドの出力先を F1 のミニバッファビューアーに変更し、同ビューにマークを表示します。
+| キー | 動作 |
+|---|---|
+| `y` | ファイルを読み直す（未保存の変更は破棄） |
+| `n` | バッファはそのまま。ファイルがもう一度変わると再度尋ねる |
+| `i` | バッファを閉じるまで、このファイルの変更を検知しない。状態マークは `--`（`**`）の代わりに `~-`（変更済みは `~*`）。`ESC-x disk-watch` で検知を再開 |
+
+保存時の確認は検知しない場合も残ります。読み込み後にディスク上で変更されていれば、上書きする前に尋ねます。ディスク上で削除されたファイルは `DD` と表示します。検知しないバッファでは、削除を知らせるための確認は出しません。
+
 
 ## キーバインド一覧
 
@@ -511,6 +545,7 @@ Files モードでは `|modified`、`|untracked`、`|changed`、`|open`、`|dirt
 | `F3` | 言語サーバーでカーソル位置の識別子を補完 |
 | `F4` | カーソル位置の単語を選択。再度押すと大文字小文字を変換 |
 | `Alt+z` | 現在のファイルのディレクトリで対話型シェルを開く |
+| `F8` | 現在の Workspace のディレクトリで対話型シェルを開く |
 | `Alt+F4` | マークとカーソル間を選択し、`F4` で大文字小文字を変換 |
 | 選択中の `Delete`、`C-d`、`C-w` | 選択を削除して kill buffer に残す |
 | `Alt+]` | 言語モードが対応する場合、コメントや文字列中を除いて対応する括弧へ移動 |

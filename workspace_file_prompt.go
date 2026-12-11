@@ -18,13 +18,15 @@ import (
 // C-x C-w does for a buffer. ".ge-workspace" is appended when the name does
 // not end with it.
 //
-// The input starts with the suggested file (suggestedWorkspaceFile): the file
-// that "ge DIR" loads for the first directory of w. Enter saves there; the
-// suggestion can be edited, or removed with C-u (the cursor is at its end).
+// The input starts with the suggested file (suggestedWorkspaceFile), named
+// after the workspace. Enter saves there; the suggestion can be edited, or
+// removed with C-u (the cursor is at its end).
 //
 // done(true) is called when the file of w was set. done(false) is called when
-// the input was empty (w is then treated like a workspace without a file: it
-// is saved to the state directory) or when the file could not be used.
+// the input was empty or when the file could not be used. On empty input w is
+// treated like a workspace without a file (it is saved to the state
+// directory); the renamed default workspace (workspace.RenamedDefault) gets
+// its name "default" back instead and stays in default.ge-workspace.
 // Call it only when the minibuffer is not active.
 func promptWorkspaceFile(w *workspace.Workspace, done func(chosen bool)) {
 	promptWorkspaceFileWith(w, suggestedWorkspaceFile(w), done)
@@ -34,7 +36,11 @@ func promptWorkspaceFile(w *workspace.Workspace, done func(chosen bool)) {
 // content of the input ("" for none).
 func promptWorkspaceFileWith(w *workspace.Workspace, initial string, done func(chosen bool)) {
 	mb := editorleaf.MinibufferManager()
-	prompt := fmt.Sprintf("File to save workspace %s in (empty: state directory): ", w.Name)
+	emptyNote := "state directory"
+	if w.RenamedDefault() {
+		emptyNote = "keep as default"
+	}
+	prompt := fmt.Sprintf("File to save workspace %s in (empty: %s): ", w.Name, emptyNote)
 	session := editorleaf.NewSession(prompt, func(km *keychord.RootNode, miniEditor *editorleaf.Editorleaf) {
 		KeysetMinibufferCommon(km, miniEditor)
 		km.Bind("Enter").Do(func() {
@@ -42,6 +48,7 @@ func promptWorkspaceFileWith(w *workspace.Workspace, initial string, done func(c
 			path := strings.TrimSpace(string(bytes))
 			mb.Close()
 			if path == "" {
+				keepAsDefault(w)
 				done(false)
 				return
 			}
@@ -54,20 +61,59 @@ func promptWorkspaceFileWith(w *workspace.Workspace, initial string, done func(c
 	}
 }
 
-// suggestedWorkspaceFile returns the file suggested for w: the file that
-// "ge DIR" loads (dirWorkspacePath) for the first directory of w, so that a
-// workspace saved there is found again by "ge DIR". It is shown relative to
-// the working directory when it is under it. It returns "" when w has no
-// directory (a workspace created from the menu).
-func suggestedWorkspaceFile(w *workspace.Workspace) string {
-	if w == nil || len(w.Directories) == 0 {
-		return ""
+// keepAsDefault gives the renamed default workspace its name "default" back
+// (the empty answer to the file prompt): it stays the default workspace, in
+// default.ge-workspace. Other workspaces are left alone.
+func keepAsDefault(w *workspace.Workspace) {
+	if !w.RenamedDefault() {
+		return
 	}
-	path := dirWorkspacePath(w.Directories[0])
+	if err := w.Rename(workspace.DefaultName); err != nil {
+		echoWorkspaceError(err.Error())
+	}
+}
+
+// suggestedWorkspaceFile returns the file suggested for w
+// (suggestedWorkspacePath), shown relative to the working directory when it
+// is under it. It returns "" when there is none.
+func suggestedWorkspaceFile(w *workspace.Workspace) string {
+	path := suggestedWorkspacePath(w)
 	if path == "" {
 		return ""
 	}
 	return displayWorkspacePath(path)
+}
+
+// suggestedWorkspacePath returns the absolute file suggested for w,
+// <dir>/<workspace name>.ge-workspace, where dir is
+//
+//   - the first directory of w ("ge DIR": DIR; "ge ." in a.a/ suggests
+//     ./a_a.ge-workspace, which "ge DIR" finds again while the name is not
+//     changed, see dirWorkspacePath);
+//   - the working directory for a workspace without directories (created
+//     from the menu) and for the renamed default workspace.
+//
+// After a rename the new name is used. It returns "" for nil, or when the
+// working directory is not known.
+func suggestedWorkspacePath(w *workspace.Workspace) string {
+	if w == nil {
+		return ""
+	}
+	var dir string
+	if len(w.Directories) > 0 && !w.IsDefault() {
+		dir = w.Directories[0]
+	} else {
+		wd, err := os.Getwd()
+		if err != nil {
+			return ""
+		}
+		dir = wd
+	}
+	abs, err := filepath.Abs(filepath.Join(dir, w.Name+workspace.FileExt))
+	if err != nil {
+		return ""
+	}
+	return abs
 }
 
 // displayWorkspacePath returns abs relative to the working directory

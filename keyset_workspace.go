@@ -211,7 +211,7 @@ func askRootTreeName(w *workspace.Workspace, initial string, retry bool) {
 			bytes, _, _ := mb.GetBytes()
 			name := strings.TrimSpace(string(bytes))
 			mb.Close()
-			if err := createRootTree(w, name); errors.Is(err, workspace.ErrNameSeparator) {
+			if err := createRootTree(w, name); nameRefused(err) {
 				askRootTreeName(w, name, true)
 			}
 		})
@@ -346,7 +346,7 @@ func askWorkspaceName(initial string, retry bool) {
 			bytes, _, _ := mb.GetBytes()
 			name := strings.TrimSpace(string(bytes))
 			mb.Close()
-			if err := createWorkspace(name); errors.Is(err, workspace.ErrNameSeparator) {
+			if err := createWorkspace(name); nameRefused(err) {
 				askWorkspaceName(name, true)
 			}
 		})

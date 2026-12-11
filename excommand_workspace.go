@@ -65,9 +65,11 @@ func init() {
 						saveWorkspaceNow(w)
 					}
 				})
-			case !w.PathDecided():
-				// No file was chosen yet: ask for one. Empty input saves to
-				// the state directory.
+			case w.NeedsFile():
+				// No file was chosen yet (or the default workspace was
+				// renamed): ask for one. Empty input saves to the state
+				// directory (the renamed default workspace: it is the
+				// default workspace again).
 				promptWorkspaceFile(w, func(bool) { saveWorkspaceNow(w) })
 			default:
 				saveWorkspaceNow(w)
@@ -236,7 +238,7 @@ func runWorkspaceRename(ctx context.Context, args []string) (bool, error) {
 		promptRename(t, "", false)
 		return true, nil
 	}
-	if err := renameTargetTo(t, newName); errors.Is(err, workspace.ErrNameSeparator) {
+	if err := renameTargetTo(t, newName); nameRefused(err) {
 		// Not accepted: ask for the name again, starting from what was typed.
 		promptRename(t, newName, true)
 	}
@@ -261,7 +263,7 @@ func promptRename(t renameTarget, initial string, retry bool) {
 			bytes, _, _ := mb.GetBytes()
 			name := strings.TrimSpace(string(bytes))
 			mb.Close()
-			if err := renameTargetTo(t, name); errors.Is(err, workspace.ErrNameSeparator) {
+			if err := renameTargetTo(t, name); nameRefused(err) {
 				promptRename(t, name, true)
 			}
 		})
@@ -272,13 +274,21 @@ func promptRename(t renameTarget, initial string, retry bool) {
 }
 
 // nameRetryNote is added to the prompt of a name that is asked for again
-// because the name that was typed contained the name separator ("."), so
-// that the reason stays visible while the user types.
+// because the name that was typed contained the name separator (".") or a
+// character that a file name cannot have, so that the reason stays visible
+// while the user types.
 func nameRetryNote(retry bool) string {
 	if !retry {
 		return ""
 	}
-	return fmt.Sprintf(" (no %q)", workspace.NameSeparator)
+	return fmt.Sprintf(" (no %s%s)", workspace.NameSeparator, workspace.InvalidNameChars)
+}
+
+// nameRefused reports whether err refused a typed name for a character it
+// contains (workspace.ErrNameSeparator, workspace.ErrInvalidNameChar): the
+// prompt asks again, starting from what was typed.
+func nameRefused(err error) bool {
+	return errors.Is(err, workspace.ErrNameSeparator) || errors.Is(err, workspace.ErrInvalidNameChar)
 }
 
 // renameTargetTo renames t and reports the result in the echo area. The
@@ -298,7 +308,13 @@ func renameTargetTo(t renameTarget, newName string) error {
 		gecore.Echo.AddText("⚠" + err.Error()).WithStyle(theme.ColorEchoRed)
 		return err
 	}
-	gecore.Echo.AddText(fmt.Sprintf("Renamed %s to %s", t.name, newQualified))
+	msg := fmt.Sprintf("Renamed %s to %s", t.name, newQualified)
+	if t.rt == nil && t.w.PathDecided() && !t.w.IsDefault() {
+		// The name of a saved workspace is the name of its file, which was
+		// renamed with it (workspace.Rename).
+		msg += " (file: " + displayWorkspacePath(t.w.FilePath) + ")"
+	}
+	gecore.Echo.AddText(msg)
 	return nil
 }
 
