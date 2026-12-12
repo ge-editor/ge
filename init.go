@@ -1,5 +1,3 @@
-// ge/init.go
-
 package main
 
 import (
@@ -62,7 +60,5 @@ func init() {
 	if err != nil {
 		gelog.Error("LeafType already registered", "err", err)
 	}
-
-	// Register User Views
 
 }

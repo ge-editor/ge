@@ -24,8 +24,6 @@ ge provides a core architecture that can be assembled with purpose-specific comp
 
 Rather than adding functionality through plugins, these components are incorporated into the editor at build time.
 
-> **Note:** This project is currently in beta. It may experience bugs, crashes, or other issues.
-
 ## Design Overview
 
 The editor's workspace model has three main concepts:
@@ -81,6 +79,7 @@ The diagram illustrates the concepts.
 - Save and restore workspace layouts, including each view's file and cursor position
 - Save and restore per-file cursor positions and folds when buffers are closed and reopened
 - Commands to save and rename workspaces and RootTrees
+- Reopen workspaces opened before from a list (`workspace-open`); a workspace is saved when it is closed
 
 ### Marks and Navigation
 
@@ -179,12 +178,10 @@ automatic completion ends when no candidate matches the filter.
 
 ### Recent Work
 
-- Open an interactive shell in the current workspace directory with `F8`.
-- Detect files changed outside ge, with an option to stop watching a buffer using `disk-watch`.
-- Save workspaces under names derived from their files; rename saved workspace files along with their workspace names.
-- Ask for a save path when quitting a workspace whose file has not been chosen.
-- Sanitize workspace and RootTree names for use as file names.
-- Bump the reported version to `v0.1.34`.
+- Reopen recently used workspaces with `workspace-open`; closing a workspace saves it first.
+- Disambiguate workspaces with the same name using the folders of their files, and retain scope selections for the current run.
+- Rank workspace, explorer and file matches consistently; improve text matching and truncation in the editor and utility packages.
+- Simplify shared editor, tree, rendering, logging, language and key handling code while preserving the supported workflows.
 
 ### Planned Features
 
@@ -317,6 +314,7 @@ ge DIR                           # Load DIR/<name>.ge-workspace after a y/n, if 
 - The default workspace is saved to `default.ge-workspace` in the state directory (`~/.local/state/ge/` on Linux, next to `marks.json`). Without `--default-work`, the saved file is not read, but a normal start still replaces it, so `--default-work` restores the last session.
 - `ge DIR` (a directory argument, without `--work` and `--default-work`): if `DIR/<name>.ge-workspace` exists, where `<name>` is the directory name made a valid workspace name (for `ge .` in `~/go/hyo`, `hyo.ge-workspace`; in `~/go/a.a`, `a_a.ge-workspace`), ge asks `[y/n]` whether to load it. Without the file, or after `n`, the workspace is named after the directory (`hyo.main`, `a_a.main`) as before, but it is not the default workspace: `default.ge-workspace` is left alone, and its file is undecided like that of a workspace created in the switch menu (see below). `ge` and `ge FILE` still use the default workspace.
 - A workspace created in the switch menu has no file yet. Until one is chosen, it is saved to `workspaces/<ID>.ge-workspace` in the state directory (named after the ID of the workspace, so a rename does not move it). `.ge-workspace` is appended when the name does not end with it, including for `--work`.
+- Closing a workspace (`M-Delete` in the switch menu) saves it first, without waiting for the automatic save. A workspace whose file was not chosen asks for one first, as when quitting (empty input saves it to the state directory). A workspace that cannot be saved stays open. The file is kept: `workspace-open` opens it again.
 
 ### Choosing the file when quitting
 
@@ -338,15 +336,33 @@ The default workspace is always named `default`. Renamed to another name (`works
 - A workspace whose file was not chosen yet has a provisional name: the directory name for `ge DIR`, `default` for `ge`, the name typed in the switch menu. Its file in the state directory keeps it (`"name"`), and it names the suggested file (see above).
 - A workspace and one of its RootTrees are written as `workspace-name.roottreename`. Neither name may contain a `.`, nor `/ \ : * ? " < > |` or a control character (the workspace name is a file name, on Windows too). A name typed with one of them is asked for again.
 - Two workspaces may have the same name only when both have a file and the files differ. A RootTree name must be unique within its workspace.
+- Workspaces that share a name are shown with the folders of their files before the name: `~/a/ge.ge-workspace` and `~/b/ge.ge-workspace` are `a/ge` and `b/ge` (and `a/ge.main` with a RootTree). When the folders have the same name too, more folders are added, as few as tell them apart (`w1/x/ge`, `w2/x/ge`). Every workspace of the name gets its folders; the default workspace stays `default`. The display name changes when a workspace of the same name is opened or closed; it is only shown, never written to a file. The switch menu, the Mark list (also for marks of workspaces that are not open, by the file the mark remembers), the rename commands and the messages use it, and a long one is cut at its start (`…/x/ge`).
 
 ### Workspace commands
 
 Use `ESC-x` to run these commands:
 
 - `workspace-save [FILE]` saves the current workspace, to `FILE` if given (an existing file is only overwritten after a y/n confirmation). Without `FILE`, it saves to the workspace's current file; if none was chosen yet, ge asks for one.
-- `workspace-set-scope [FEATURE] [all|workspaces|current|inherit]` shows or sets the PathScope of the current workspace (see "Mark list scope"). `workspace-set-scope current` sets the default of the workspace, `workspace-set-scope mark all` sets one feature, and `inherit` removes an entry. In the `ESC x` popup, choosing a feature lists its values (the first item, the feature alone, shows its scope), and choosing a value only writes it into the input: press Enter again to run it. The setting is saved in the workspace file.
-- `workspace-or-roottree-rename [TARGET] [NEWNAME]` renames a workspace (`TARGET` is `workspace-name`) or a RootTree (`workspace-name.roottreename`). Without `NEWNAME`, ge asks for it, starting from the old name. Choosing a target in the `ESC x` popup writes it into the input, so `NEWNAME` can be typed after it. Without `TARGET`, it renames the current workspace. When several workspaces have the name, the current one is used. Renaming a saved workspace renames its file in the same directory (`a.ge-workspace` becomes `b.ge-workspace`); an existing file is not overwritten, and the marks follow the new file. A workspace without a file changes its provisional name only, and the default workspace keeps `default.ge-workspace` (see "Choosing the file when quitting").
+- `workspace-open` lists the workspaces that were opened before and opens the one chosen (see "Reopening a workspace").
+- `workspace-set-scope [FEATURE] [all|workspaces|current|inherit]` shows or sets the PathScope of the current workspace (see "Mark list scope"). `workspace-set-scope current` sets the default of the workspace, `workspace-set-scope mark all` sets one feature, and `inherit` removes an entry. In the `ESC x` popup, choosing a feature lists its values (the first item, the feature alone, shows its scope), and choosing a value only writes it into the input: press Enter again to run it. The setting is saved in the workspace file. It also drops the scope chosen in this run of ge for the feature (all of them when the default is set), so that the setting applies at once. Without arguments, a scope chosen in this run is shown with `(session)`.
+- `workspace-or-roottree-rename [TARGET] [NEWNAME]` renames a workspace (`TARGET` is `workspace-name`) or a RootTree (`workspace-name.roottreename`). Without `NEWNAME`, ge asks for it, starting from the old name. Choosing a target in the `ESC x` popup writes it into the input, so `NEWNAME` can be typed after it. Without `TARGET`, it renames the current workspace. Workspaces that share a name are chosen by their display names (`a/ge`, `a/ge.main`); their plain name is the current one, if it is one of them. Renaming a saved workspace renames its file in the same directory (`a.ge-workspace` becomes `b.ge-workspace`); an existing file is not overwritten, and the marks follow the new file. A workspace without a file changes its provisional name only, and the default workspace keeps `default.ge-workspace` (see "Choosing the file when quitting").
 - Files given on the command line are not part of the restored layout: the first one is opened in the active view.
+
+### Reopening a workspace
+
+`ESC x workspace-open` lists the workspace files that were opened before, the most recent first, as `* name  directory` (`*` marks a workspace that is open). A file is recorded when its workspace is loaded (`--work`, `--default-work`, `ge DIR`, `ge-remote`, this list) or gets a file (`C-x C-w`, `workspace-save`, the prompt when quitting); a file renamed with its workspace keeps its entry under the new name. A workspace that is closed is recorded too, even one saved to the state directory. The list is kept with the state (`state.json`), up to 100 files.
+
+The default workspace is always the first row, whether it has been saved or not. Type to filter by name and directory, then press Enter:
+
+| Row | Enter |
+|---|---|
+| A workspace that is open | Switch to it |
+| Its file exists | Load it |
+| Its file was deleted | Remove the row from the list |
+| Its file cannot be read | Show the error (the row stays) |
+| The default workspace, neither open nor saved | Create a new default workspace |
+
+`Delete` removes the selected row from the list (not the file); the default workspace stays.
 
 ### Shell in the workspace directory
 
@@ -393,13 +409,23 @@ The Mark list can be limited to a scope. A mark is in a scope when the workspace
 
 | Scope | Marks shown |
 |---|---|
-| `all` | every mark (the default) |
+| `all` | every mark (the default in the default workspace) |
 | `workspaces` | marks of the open workspaces, except the default one |
-| `current` | marks of the current workspace |
+| `current` | marks of the current workspace (the default) |
 
 A workspace without directories (ge started as `ge file.go`, without a directory) has the working directory of ge as its directory in a scope. `recent-open` (feature `recent`) works the same way, by the directory of the file. The explorer's file list (`files`) and search (`search`) list or search the directories of the scope; there `all` is every open workspace, the default one included (see `explorerleaf/README.md`).
 
-The echo line shows the state while the list is open, for example `scope: current  12/48` (12 marks are in the scope, 48 marks exist). Change the scope for this list only by typing it in the filter input and pressing Enter: `|all`, `|workspaces` or `|current` (`|a`, `|w` and `|c` also work, and Tab completes). The filter text is cleared by the command. To filter by text that starts with `|`, write `\|` first. The change ends when the list closes. To keep a scope, set it with the `workspace-set-scope` command.
+The echo line shows the state while the list is open, for example `scope: current  12/48` (12 marks are in the scope, 48 marks exist). Change the scope by typing it in the filter input and pressing Enter: `|all`, `|workspaces` or `|current` (`|a`, `|w` and `|c` also work, and Tab completes). The filter text is cleared by the command. To filter by text that starts with `|`, write `\|` first.
+
+A scope chosen this way is kept for the workspace until ge quits: the list opens with it again, also after the workspace is closed and opened again. It is not saved; to keep a scope across runs, set it with the `workspace-set-scope` command. The explorer works the same way: `explorer-scope`, `explorer-search-scope` and the Scope option of the search form change the pane, and new panes of the workspace start from that scope until ge quits.
+
+The scope of a feature is, in this order:
+
+1. the scope chosen in this run of ge
+2. the entry of the feature in the workspace file (`settings.pathScope`, `workspace-set-scope mark all`)
+3. the default of the workspace file (`workspace-set-scope current`)
+4. `all` for the Mark list and `recent-open` of the default workspace, which gathers the files of every project
+5. `current`
 
 
 Use `ESC-x` to run an extended command. Type a command name and press Enter; commands with completions show matching choices as you type.
@@ -411,7 +437,8 @@ Use `ESC-x` to run an extended command. Type a command name and press Enter; com
 | `reload-file` | Reload the file from disk, replacing the buffer. |
 | `disk-watch [on\|off]` | Watch the file of the buffer for changes on disk, or stop watching it (without an argument, switch). See below. |
 | `shell` | Open an interactive shell in the directory of the current file. |
-| `recent-open` | Choose a recently opened file from a list. In the filter, `\|all`, `\|workspaces`, `\|current` change the scope. |
+| `recent-open` | Choose a recently opened file from a list. In the filter, `\|all`, `\|workspaces`, `\|current` change the scope (kept until ge quits). |
+| `workspace-open` | Open a workspace that was opened before (see "Reopening a workspace"). |
 | `multiple-cursors` | Define multiple cursors (see "Multiple cursors"). |
 | `select-leaf` | Show the selected leaf type (for example the Explorer) in the current pane. |
 | `go-install-tools` | In Go buffers: install or update gopls, dlv, staticcheck, gotests, impl, and goplay in the terminal. |
@@ -446,7 +473,7 @@ Saving still checks the file: when it was changed on disk after it was read, ge 
 | `C-x C-s` | Save file (may prompt) |
 | `C-x C-w` | Save file as (prompt) |
 | `C-x C-f` | Open file |
-| `C-x p` | Switch workspace / RootTree (workspace and RootTree names appear in aligned columns) |
+| `C-x p` | Switch workspace / RootTree (workspace and RootTree names appear in aligned columns; workspaces that share a name are shown with their folders, `a/ge`) |
 | `M-g` (`Alt+g`) | Go to line (prompt) |
 | `C-/` | Undo |
 | `C-x /` | Enter redo mode; press `/` to repeat redo, `C-g` to exit |
@@ -500,7 +527,7 @@ or `..`.
 | `Insert` | Create a RootTree in the selected workspace |
 | `Delete`, `C-d` | Delete selected RootTree (confirmation) |
 | `M-Insert` | Create workspace |
-| `M-Delete` | Delete selected workspace (confirmation) |
+| `M-Delete` | Save and close the workspace of the selected row (confirmation); `workspace-open` opens it again |
 
 ### View operations mode
 
@@ -837,7 +864,7 @@ github.com/gdamore/tcell/v3 v3.5.0
 
 ## Screenshot
 
-<img src="./docs/screenshot.jpg" width="600" alt="ge text editor screenshot">
+<img src="./docs/screenshot.png" width="600" alt="ge text editor screenshot">
 
 ## Acknowledgements
 

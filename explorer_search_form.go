@@ -155,7 +155,7 @@ func startExplorerSearchForm(ex *explorerleaf.ExplorerLeaf) {
 			launch(o)
 			return
 		}
-		// 160ミリ秒以内に新しい入力がなければ実行
+		// Run if there is no new input within 160 ms
 		debounce = time.AfterFunc(160*time.Millisecond, func() {
 			editorleaf.DispatchUI(func() { launch(o) })
 		})
@@ -294,7 +294,9 @@ func startExplorerSearchForm(ex *explorerleaf.ExplorerLeaf) {
 				// current -> workspaces -> all -> current: every kind
 				// (all is every open workspace, the default one
 				// included; workspaces leaves it out).
-				sm.SetScope(nextScope(sm.Scope()))
+				// The kind is kept for the workspace until ge
+				// quits: new panes start from it.
+				explorerleaf.ApplyScope(sm, nextScope(sm.Scope()))
 				lastOpts = explorerleaf.SearchOptions{} // search again, there
 				runSearch(true)
 			},

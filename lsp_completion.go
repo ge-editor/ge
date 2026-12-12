@@ -228,17 +228,17 @@ func (c *completionUI) refilter() {
 	}
 	c.filter = filter
 
-	c.shown = c.shown[:0]
-	rows := []string{}
-	for i := range c.lines {
-		if filter != "" && !utils.ContainsOrderedAllCharacters(c.filters[i], filter) {
-			continue
-		}
-		c.shown = append(c.shown, i)
-		rows = append(rows, c.lines[i])
-		if len(rows) >= maxPickerRows {
-			break
-		}
+	// The items that start with what is typed come first, then those that
+	// have it at the start of a word, anywhere, by the initials of their
+	// words, and last those that only have its characters scattered in
+	// order (utils.MatchRankLoose: a typing slip still finds the item). The
+	// order of the server is kept among the same rank.
+	c.shown = utils.RankIndexes(len(c.lines), maxPickerRows, func(i int) int {
+		return utils.MatchRankLoose(c.filters[i], filter)
+	})
+	rows := make([]string, len(c.shown))
+	for k, i := range c.shown {
+		rows[k] = c.lines[i]
 	}
 
 	// Nothing matches what is being typed: an automatic completion gets

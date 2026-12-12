@@ -40,7 +40,7 @@ func promptWorkspaceFileWith(w *workspace.Workspace, initial string, done func(c
 	if w.RenamedDefault() {
 		emptyNote = "keep as default"
 	}
-	prompt := fmt.Sprintf("File to save workspace %s in (empty: %s): ", w.Name, emptyNote)
+	prompt := fmt.Sprintf("File to save workspace %s in (empty: %s): ", workspace.DisplayName(w), emptyNote)
 	session := editorleaf.NewSession(prompt, func(km *keychord.RootNode, miniEditor *editorleaf.Editorleaf) {
 		KeysetMinibufferCommon(km, miniEditor)
 		km.Bind("Enter").Do(func() {

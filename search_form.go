@@ -90,11 +90,11 @@ func startSearch(editor *editorleaf.Editorleaf) {
 func startSearchForm(editor *editorleaf.Editorleaf) {
 	mb := editorleaf.MinibufferManager()
 	if mb.IsActive() {
-		// すでに minibuffer がアクティブなら何もしない
+		// Do nothing if the minibuffer is already active
 		return
 	}
 
-	// 新しい検索モード (新しい世代の検索結果) を始める
+	// Start a new search mode (a new generation of search results)
 	editor.BeginSearch()
 
 	cond := lastSearchConditions
@@ -126,7 +126,7 @@ func startSearchForm(editor *editorleaf.Editorleaf) {
 			editor.SearchWith(o)
 			return
 		}
-		// 160ミリ秒以内に新しい入力がなければ実行
+		// Run if there is no new input within 160 ms
 		debounce = time.AfterFunc(160*time.Millisecond, func() {
 			editor.SearchWith(o)
 		})
@@ -254,10 +254,10 @@ func startSearchForm(editor *editorleaf.Editorleaf) {
 	session := editorleaf.NewFormSession(
 		[]string{"Search: ", "Replace: "},
 		func(field int, km *keychord.RootNode, miniEditor *editorleaf.Editorleaf) {
-			// 最初にデフォルトキーをマッピングする
+			// Map the default keys first
 			KeysetMinibufferCommon(km, miniEditor)
 
-			// このセッション専用のキーをマッピングする
+			// Map the keys specific to this session
 			bindFormFocus(km, mb)
 			bindFormKeys(km)
 

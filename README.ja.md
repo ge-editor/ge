@@ -22,8 +22,6 @@ ge は用途に合わせたコンポーネントを組み立てられるコア�
 
 これらはプラグインとして実行時に追加するのではなく、ビルド時にエディターへ組み込みます。
 
-> **注:** このプロジェクトはベータ版です。バグ、クラッシュなどが発生する可能性があります。
-
 ## 設計の概要
 
 - **Workspace** は作業環境を表し、関連するディレクトリやリソースをまとめます。
@@ -49,6 +47,7 @@ ge は用途に合わせたコンポーネントを組み立てられるコア�
 - ビューごとのファイルとカーソル位置を含むレイアウトの保存・復元
 - バッファを閉じたときのファイル別カーソル位置と折りたたみの保存・復元
 - Workspace と RootTree の保存・名前変更
+- 以前開いた Workspace を一覧から開き直す（`workspace-open`）。Workspace を閉じるときは保存してから閉じる
 
 ### マークと移動
 
@@ -101,12 +100,10 @@ LSP 機能を使うには、現在の言語モードに対応する言語サー�
 
 ### 最近の変更
 
-- `F8` で現在の Workspace のディレクトリに対話型シェルを起動
-- 外部で変更されたファイルを検知し、`disk-watch` でバッファごとに検知を停止・再開
-- Workspace 名を保存先ファイル名に連動させ、名前変更時にファイルも変更
-- 保存先未決定の Workspace は終了時に保存先を選択
-- Workspace と RootTree の名前をファイル名に使える形式に変換
-- 表示バージョンを `v0.1.34` に更新
+- `workspace-open` で最近使った Workspace を開き直し、閉じる前に保存
+- 同名 Workspace をファイルのフォルダー名で区別し、実行中に選んだ範囲を保持
+- Workspace、Explorer、ファイルの候補順を統一し、エディターとユーティリティの文字列照合・省略表示を改善
+- エディター、ツリー、描画、ログ、言語、キー処理の共通コードを整理
 
 ### 今後の予定
 
@@ -222,6 +219,7 @@ ge DIR                           # DIR/<name>.ge-workspace があれば確認後
 - 既定 Workspace は状態ディレクトリの `default.ge-workspace` に保存されます（Linux では `~/.local/state/ge/`、`marks.json` と同じ場所）。`--default-work` なしでは保存ファイルを読み込みませんが、通常起動でも最後に上書き保存されます。`--default-work` で前回の状態を復元できます。
 - `--work` と `--default-work` を付けずにディレクトリ `DIR` を渡すと、`DIR/<name>.ge-workspace` が存在する場合に読み込むか `[y/n]` で確認します。`<name>` はディレクトリ名を Workspace 名として使える形にしたものです（`~/go/hyo` で `ge .` を実行した場合は `hyo.ge-workspace`、`~/go/a.a` では `a_a.ge-workspace`）。ファイルがない場合や `n` を選んだ場合、従来どおりディレクトリ名（例: `hyo.main`、`a_a.main`）の Workspace を開きますが、既定 Workspace とは別扱いです。`default.ge-workspace` は変更されません。`ge` と `ge FILE` は引き続き既定 Workspace を使います。
 - 切り替えメニューで作成した Workspace は、最初はファイルを持ちません。保存先が決まるまでは状態ディレクトリの `workspaces/<ID>.ge-workspace` に保存されます（Workspace の ID で名付けるので、名前を変えても移動しません）。名前が `.ge-workspace` で終わらない場合は拡張子が追加されます（`--work` も同様）。
+- Workspace を閉じると（切り替えメニューの `M-Delete`）、自動保存を待たずに保存してから閉じます。保存先が未決定の Workspace は、終了時と同じく先に保存先を尋ねます（空入力なら状態ディレクトリに保存）。保存できなかった場合は閉じません。ファイルは残るので、`workspace-open` で開き直せます。
 
 ### 終了時の保存先の選択
 
@@ -243,15 +241,33 @@ ge DIR                           # DIR/<name>.ge-workspace があれば確認後
 - 保存先が未決定の Workspace は仮の名前を持ちます。`ge DIR` ではディレクトリ名、`ge` では `default`、切り替えメニューでは入力した名前です。仮の名前は状態ディレクトリ内のファイルに保存され（`"name"`）、保存先の提案に使われます（上記参照）。
 - Workspace とその RootTree は `workspace-name.roottreename` の形式で表します。どちらの名前にも `.`、`/ \ : * ? " < > |`、制御文字は使えません（Workspace 名はファイル名になるため。Windows も含みます）。これらを含む名前を入力すると、もう一度尋ねます。
 - 同じ名前の Workspace を複数作れるのは、両方に異なるファイルが指定されている場合です。RootTree 名は同じ Workspace 内で一意にします。
+- 同じ名前の Workspace は、ファイルのあるフォルダー名を名前の前に付けて表示します。`~/a/ge.ge-workspace` と `~/b/ge.ge-workspace` は `a/ge` と `b/ge`（RootTree 付きなら `a/ge.main`）です。フォルダー名も同じ場合は、区別できるまで上の階層を足します（`w1/x/ge`、`w2/x/ge`）。同名の Workspace にはすべてフォルダー名を付けますが、既定 Workspace は `default` のままです。表示名は同名の Workspace を開いたり閉じたりすると変わり、表示だけに使ってファイルには書きません。切り替えメニュー、Mark 一覧（開いていない Workspace のマークも、マークが記録しているファイルで判定）、名前変更コマンド、メッセージで使い、長いものは先頭を省略します（`…/x/ge`）。
 
 ### Workspace コマンド
 
 `ESC-x` から実行します。
 
 - `workspace-save [FILE]` — 現在の Workspace を保存します。FILE があればそこへ保存し、既存ファイルは上書き前に確認します。省略時は現在のファイルへ保存します。未選択なら保存先を尋ねます。
-- `workspace-set-scope [FEATURE] [all|workspaces|current|inherit]` — 現在の Workspace の PathScope を表示・設定します（「[マーク一覧の範囲](#マーク一覧の範囲-pathscope)」を参照）。`current` は Workspace の既定値、`mark all` は機能別の設定です。`inherit` は個別設定を削除します。`ESC-x` の候補から機能や値を選ぶと入力欄に挿入されるので、Enter をもう一度押して実行します。設定は Workspace ファイルに保存されます。
-- `workspace-or-roottree-rename [TARGET] [NEWNAME]` — Workspace（`workspace-name`）または RootTree（`workspace-name.roottreename`）の名前を変更します。NEWNAME を省略すると旧名を初期値として尋ねます。TARGET を省略すると現在の Workspace を変更します。同名 Workspace が複数ある場合は現在のものを対象にします。保存済みの Workspace の名前を変えると、同じディレクトリ内でファイル名も変わります（`a.ge-workspace` が `b.ge-workspace` になります）。既存のファイルは上書きせず、mark は新しいファイルに追従します。ファイル未選択の Workspace は仮の名前だけが変わり、既定 Workspace は `default.ge-workspace` のままです（「終了時の保存先の選択」を参照）。
+- `workspace-open` — 以前開いた Workspace の一覧から選んで開きます（「[Workspace を開き直す](#workspace-を開き直す)」を参照）。
+- `workspace-set-scope [FEATURE] [all|workspaces|current|inherit]` — 現在の Workspace の PathScope を表示・設定します（「[マーク一覧の範囲](#マーク一覧の範囲-pathscope)」を参照）。`current` は Workspace の既定値、`mark all` は機能別の設定です。`inherit` は個別設定を削除します。`ESC-x` の候補から機能や値を選ぶと入力欄に挿入されるので、Enter をもう一度押して実行します。設定は Workspace ファイルに保存されます。設定すると、その機能について今回の実行中に選んだ範囲を破棄し（既定値を設定した場合はすべて破棄）、設定がすぐに効くようにします。引数なしで実行すると、今回の実行中に選んだ範囲には `(session)` を付けて表示します。
+- `workspace-or-roottree-rename [TARGET] [NEWNAME]` — Workspace（`workspace-name`）または RootTree（`workspace-name.roottreename`）の名前を変更します。NEWNAME を省略すると旧名を初期値として尋ねます。TARGET を省略すると現在の Workspace を変更します。同名の Workspace は表示名（`a/ge`、`a/ge.main`）で指定します。素の名前を指定した場合は、同名の中に現在の Workspace があればそれを対象にします。保存済みの Workspace の名前を変えると、同じディレクトリ内でファイル名も変わります（`a.ge-workspace` が `b.ge-workspace` になります）。既存のファイルは上書きせず、mark は新しいファイルに追従します。ファイル未選択の Workspace は仮の名前だけが変わり、既定 Workspace は `default.ge-workspace` のままです（「終了時の保存先の選択」を参照）。
 - コマンドラインで指定したファイルは復元レイアウトの一部ではありません。最初のファイルはアクティブビューで開きます。
+
+### Workspace を開き直す
+
+`ESC x workspace-open` は、以前開いた Workspace ファイルを新しい順に `* 名前  ディレクトリ` の形で一覧表示します（`*` は開いている Workspace）。Workspace を読み込んだとき（`--work`、`--default-work`、`ge DIR`、`ge-remote`、この一覧）と、保存先が決まったとき（`C-x C-w`、`workspace-save`、終了時の保存先の選択）にファイルを記録します。Workspace と一緒にファイル名が変わった場合は、新しい名前で記録し直します。閉じた Workspace も記録します（状態ディレクトリに保存したものも含む）。一覧は状態（`state.json`）に最大 100 件保存します。
+
+先頭には、保存済みかどうかにかかわらず常に既定 Workspace を表示します。名前とディレクトリで絞り込み、Enter を押します。
+
+| 行 | Enter |
+|---|---|
+| 開いている Workspace | 切り替える |
+| ファイルがある | 読み込む |
+| ファイルが削除されている | 一覧から削除する |
+| ファイルを読めない | エラーを表示する（一覧には残す） |
+| 既定 Workspace で、開いておらず保存もされていない | 新しい既定 Workspace を作成する |
+
+`Delete` で選択中の行を一覧から削除します（ファイルは削除しません）。既定 Workspace は削除できません。
 
 ### Workspace のディレクトリで開くシェル
 
@@ -281,13 +297,23 @@ Mark はファイル内の位置などを記録し、以前の作業場所へ戻
 
 | 範囲 | 表示するマーク |
 |---|---|
-| `all` | すべて（既定値） |
+| `all` | すべて（既定 Workspace での既定値） |
 | `workspaces` | 開いている Workspace のマーク（既定 Workspace を除く） |
-| `current` | 現在の Workspace のマーク |
+| `current` | 現在の Workspace のマーク（既定値） |
 
 ディレクトリを指定せず `ge file.go` のように起動した Workspace では、ge の作業ディレクトリを範囲判定に使います。`recent-open`（機能名 `recent`）もファイルのディレクトリで同様に判定します。Explorer のファイル一覧（`files`）と検索（`search`）は範囲内のディレクトリを対象にします。Explorer の `all` は既定 Workspace を含むすべての開いている Workspace です（`explorerleaf/README.md` を参照）。
 
-一覧を開いている間、エコー行に `scope: current  12/48` のように範囲内と全体の件数を表示します。一覧だけの範囲変更はフィルター欄に `|all`、`|workspaces`、`|current`（`|a`、`|w`、`|c` も可。Tab で補完）を入力して Enter を押します。フィルター文字列は消去され、一覧を閉じると変更は終了します。設定を保持するには `workspace-set-scope` を使います。`|` から始まる文字列で絞り込むには `\|` を入力します。
+一覧を開いている間、エコー行に `scope: current  12/48` のように範囲内と全体の件数を表示します。範囲を変えるには、フィルター欄に `|all`、`|workspaces`、`|current`（`|a`、`|w`、`|c` も可。Tab で補完）を入力して Enter を押します。フィルター文字列は消去されます。`|` から始まる文字列で絞り込むには `\|` を入力します。
+
+こうして選んだ範囲は、ge を終了するまでその Workspace で保持し、次に一覧を開いたときもその範囲から始まります（Workspace を閉じて開き直しても同じです）。ファイルには保存しないので、次回以降も使う範囲は `workspace-set-scope` で設定します。Explorer も同じで、`explorer-scope`、`explorer-search-scope`、検索フォームの Scope 切り替えはその pane の範囲を変え、以後その Workspace に作る pane は ge の終了までその範囲から始まります。
+
+機能ごとの範囲は、次の順に決まります。
+
+1. 今回の実行中に選んだ範囲
+2. Workspace ファイルの機能別の設定（`settings.pathScope`、`workspace-set-scope mark all`）
+3. Workspace ファイルの既定値（`workspace-set-scope current`）
+4. 既定 Workspace の Mark 一覧と `recent-open` なら `all`（すべてのプロジェクトのファイルが集まるため）
+5. `current`
 
 ## 拡張コマンド
 
@@ -300,7 +326,8 @@ Mark はファイル内の位置などを記録し、以前の作業場所へ戻
 | `reload-file` | ディスクからファイルを読み直してバッファを置き換える |
 | `disk-watch [on\|off]` | バッファのファイルについて、ディスク上の変更を検知するかを設定（引数なしで切り替え）。下記参照 |
 | `shell` | 現在のファイルのディレクトリで対話型シェルを開く |
-| `recent-open` | 最近開いたファイルの一覧から選択。`\|all`、`\|workspaces`、`\|current` で範囲を変更 |
+| `recent-open` | 最近開いたファイルの一覧から選択。`\|all`、`\|workspaces`、`\|current` で範囲を変更（ge の終了まで保持） |
+| `workspace-open` | 以前開いた Workspace を開く（「[Workspace を開き直す](#workspace-を開き直す)」を参照） |
 | `multiple-cursors` | 複数カーソルを定義（「[複数カーソル](#複数カーソル)」を参照） |
 | `select-leaf` | 現在のペインに表示する Leaf の種類（例: Explorer）を選択 |
 | `go-install-tools` | Go バッファで gopls、dlv、staticcheck、gotests、impl、goplay をターミナルにインストール・更新 |
@@ -337,12 +364,12 @@ ge はアクティブなエディターのファイルを 2 秒ごとに確認�
 | `C-x C-s` | バッファを保存 |
 | `C-x C-w` | 名前を付けて保存 |
 | `C-x C-c` | ge を終了 |
+| `C-x p` | Workspace / RootTree を切り替える（同名 Workspace はフォルダー名も表示） |
 | `C-g` | 現在の操作をキャンセル |
-| `C-/`、`C-_` | Undo |
+| `C-/` | Undo |
 | `C-c v` | 埋め込み画像をインライン表示 / ソース表示に切り替える |
 | `C-c .`、`C-c ,`、`C-c /` | カーソル位置の画像を拡大 / 縮小 / 初期倍率に戻す |
-| `C-x u` | Undo |
-| `C-s`、`C-r` | 検索フォームを開く（次節参照） |
+| `C-s` | 検索フォームを開く（次節参照） |
 | `M-x` | 拡張コマンドを実行 |
 
 ### ビューとバッファ
@@ -350,7 +377,8 @@ ge はアクティブなエディターのファイルを 2 秒ごとに確認�
 | キー | 機能 |
 |---|---|
 | `C-x 2` | 上下に分割 |
-| `C-x 3` | 左右に分割 |
+| `C-x 5` | 左右に分割 |
+| `C-x 8` | 分割方向を切り替える |
 | `C-x 0` | アクティブビューを閉じる |
 | `C-x 1` | アクティブビュー以外を閉じる |
 | `C-x o`、`F7` | ビューを順に切り替える |
@@ -368,7 +396,8 @@ ge はアクティブなエディターのファイルを 2 秒ごとに確認�
 | `Home` / `End` | 先頭 / 末尾を選択 |
 | `Enter` | 選択した Workspace / RootTree に切り替える |
 | `Insert` / `M-Insert` | RootTree / Workspace を作成 |
-| `Delete`、`C-d` / `M-Delete` | RootTree / Workspace を確認後に削除 |
+| `Delete`、`C-d` | RootTree を確認後に削除 |
+| `M-Delete` | 選択行の Workspace を確認後に保存して閉じる（`workspace-open` で開き直せる） |
 
 ### ビュー操作モード
 

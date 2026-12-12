@@ -29,11 +29,11 @@ func newWorkspaceQuitGuard() *workspaceQuitGuard {
 	return &workspaceQuitGuard{root: keychord.NewRootNode()}
 }
 
-func (g *workspaceQuitGuard) Priority() int          { return 60 }
-func (g *workspaceQuitGuard) Name() string           { return "workspaceQuitGuard" }
+func (g *workspaceQuitGuard) Priority() int            { return 60 }
+func (g *workspaceQuitGuard) Name() string             { return "workspaceQuitGuard" }
 func (g *workspaceQuitGuard) Keys() *keychord.RootNode { return g.root }
-func (g *workspaceQuitGuard) WillExit()              {}
-func (g *workspaceQuitGuard) Draw() bool             { return false }
+func (g *workspaceQuitGuard) WillExit()                {}
+func (g *workspaceQuitGuard) Draw() bool               { return false }
 
 func (g *workspaceQuitGuard) WillEnter() {
 	g.pending = g.pending[:0]

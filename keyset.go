@@ -30,28 +30,17 @@ func commandsForTree(target *tree.Tree) []excommand.ExCommand {
 
 func init() {
 	// Initialize keyboard macro
-	// macroKey = keychord.NewRootNode()
-	// macroModeManager = mode.NewManager(macroKey)
 	macroMode = gecore.NewMacroMode(macroModeManager, func(km *keychord.RootNode, vm *gecore.MacroModeStruct) {
 		km.Bind("e").Do(vm.Replay)
 	}, dispatch)
 
 	// Universal Cancel
 	cancelKeyOnly.Bind("Ctrl+G").Do(func() {
-		// gelog.Info("Universal Cancel")
-
 		// Keyboard macro mode
 		macroMode.AbortRecording()
 		macroModeManager.CancelAll()
 
 		// Modes
-		// modeManager.Cancel()
-		// modeManager.CancelAll()
-		/* if modeManager.IsInMode() {
-			modeManager.Cancel()
-		} else {
-			modeManager.CancelAll()
-		} */
 		if o, ok := modeManager.CurrentMode().(mode.InputOverMinibuffer); ok && o.OverMinibuffer() {
 			modeManager.Cancel()
 			return
@@ -59,10 +48,8 @@ func init() {
 			modeManager.CancelAll()
 		}
 
-		// gecore.CancelManager().CancelTop()
 		gecore.CancelManager().CancelAll()
 
-		// macroMode.RootNode.Reset()
 		keychord.ResetAllRootNodes()
 
 		overlay.OverlayManager().Layout(Screen.Rect)
@@ -85,7 +72,6 @@ func init() {
 	}
 	rootKey.Bind("Ctrl+X", "Ctrl+C").Do(func() {
 		modeManager.Push(quittingModeFactory())
-		// gecore.Echo.AddText("In quitting mode")
 	})
 
 	// Ctrl+L:
@@ -93,7 +79,6 @@ func init() {
 	//  - Editorleaf Center view on line containing cursor
 	// Bind.DoAlso
 	rootKey.Bind("Ctrl+L").DoAlso(func() {
-		// overlay.OverlayManager().Draw()
 		screen.Get().Post(tcell.NewEventResize(screen.Get().Size()))
 	})
 
@@ -116,7 +101,6 @@ func init() {
 	})
 	macroKey.Bind("Ctrl+X", ")").Do(func() {
 		macroMode.StopRecording()
-		// gecore.Echo.AddText("Ignore empty macro")
 		gecore.Echo.AddText("Keyboard macro defined")
 	})
 	macroKey.Bind("Ctrl+X", "e").Do(func() {
@@ -125,7 +109,7 @@ func init() {
 	})
 
 	// -----------------
-	// ウインドウ操作
+	// Window operations
 	// -----------------
 
 	// Kill active view
@@ -138,14 +122,10 @@ func init() {
 	})
 	// Split active view vertically
 	rootKey.Bind("Ctrl+X", "2").Do(func() {
-		// top, _ := tree.GetActiveTree().InsertBottom(tree.GetActiveTree())
-		// tree.SetActiveTree(top)
 		tree.GetActiveTree().InsertBottom(tree.GetActiveTree())
 	})
 	// Split active view horizontally
 	rootKey.Bind("Ctrl+X", "5").Do(func() {
-		// left, _ := tree.GetActiveTree().InsertRight(tree.GetActiveTree())
-		// tree.SetActiveTree(left)
 		tree.GetActiveTree().InsertRight(tree.GetActiveTree())
 	})
 	// Switch the split direction of the active view
@@ -154,12 +134,6 @@ func init() {
 	})
 	// Toggle maximize active view
 	rootKey.Bind("Ctrl+X", "9").Do(func() {
-		/*
-			width, _ := screen.Get().Size()
-			w := min(float32(width)*0.90, 128)
-			r := w / float32(width)
-			tree.GetActiveTree().ToggleMaximizeActive(r)
-		*/
 		tree.GetActiveTree().ToggleMaximizeActive(0.90)
 	})
 

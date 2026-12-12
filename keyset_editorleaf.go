@@ -58,9 +58,9 @@ func KeysetEditorleaf(km *keychord.RootNode, editor *editorleaf.Editorleaf) {
 		}
 	})
 
-	// 下記の様に UI の import が必要とされる設計は禁止
+	// A design that requires importing the UI, as below, is not allowed:
 	// import
-	// Session (gecore.Session) からは UI の状態を見てはいけない
+	// The Session (gecore.Session) must not look at the UI state.
 	km.Bind("Ctrl+S").Do(func() {
 		startSearch(editor)
 	})
@@ -69,7 +69,6 @@ func KeysetEditorleaf(km *keychord.RootNode, editor *editorleaf.Editorleaf) {
 	})
 
 	km.Bind("Ctrl+X", "k").Do(func() {
-		// gecore.Echo.AddText("killBuffer buffer")
 		killBuffer := func() {
 			// Kill buffer in the active leaf and also same buffer leaf, keep windows
 			// Window state remains the same
@@ -78,8 +77,6 @@ func KeysetEditorleaf(km *keychord.RootNode, editor *editorleaf.Editorleaf) {
 			// Also close the same bufferSet opened in windows other than active
 			leaf := tree.GetActiveTree().GetLeaf()
 			leaf.Kill(leaf, true)
-			// activeTree.Kill(leaf, true)
-			// tree.GetRootTree().Kill(leaf, false)
 		}
 
 		if editor.IsDirtyFlag() {
@@ -142,12 +139,22 @@ func KeysetEditorleaf(km *keychord.RootNode, editor *editorleaf.Editorleaf) {
 			filter, typingCommand := scope.input()
 			texts.Begin()
 			rows := map[*mark.Mark]markRow{}
-			var inScope, total int
-			mks, inScope, total = editor.FilterMarksWith(filter, scope.Matcher(), func(mk *mark.Mark) string {
-				r := newMarkRow(mk, texts)
-				rows[mk] = r
-				return r.filterText()
+			// All the marks of the scope (no text filter there: textOf
+			// collects the rows), then narrowed and ordered here by
+			// markRow.matchRank: the text at the mark, the file, the
+			// workspace and the line number are matched. The newest first
+			// among the same rank.
+			inScopeMarks, inScope, total := editor.FilterMarksWith("", scope.Matcher(), func(mk *mark.Mark) string {
+				rows[mk] = newMarkRow(mk, texts)
+				return ""
 			})
+			labelMarkWorkspaces(inScopeMarks, rows)
+			mks = mks[:0]
+			for _, i := range utils.RankIndexes(len(inScopeMarks), 0, func(i int) int {
+				return rows[inScopeMarks[i]].matchRank(filter)
+			}) {
+				mks = append(mks, inScopeMarks[i])
+			}
 			items := formatMarkItems(mks, rows, popupTextWidth())
 			pm.SetItems(items)
 			scope.showStatus(inScope, total, typingCommand)
@@ -191,7 +198,6 @@ func KeysetEditorleaf(km *keychord.RootNode, editor *editorleaf.Editorleaf) {
 		}
 
 		bindPmKeymap := func(km *keychord.RootNode, pm *manager.PopupmenuManagerStruct) {
-			// KeysetPopupmenuCommon(km, pm.Popupmenu())
 			km.Bind("Tab").Do(func() {
 				if !scope.tab() {
 					mb.Editor().InsertTab()
@@ -205,8 +211,14 @@ func KeysetEditorleaf(km *keychord.RootNode, editor *editorleaf.Editorleaf) {
 					mb.Editor().DeleteRune()
 					return
 				}
+				index, _ := pm.GetItem()
 				marks.Marks.Remove(mk)
 				updateItems()
+				// The rows may be formatted again (the widths of the
+				// columns change): keep the selection at its place.
+				if p := pm.Popupmenu(); p != nil {
+					p.SetItems(p.Items(), index)
+				}
 			}
 			km.Bind("Delete").Do(removeMark)
 			km.Bind("Ctrl+D").Do(removeMark)
@@ -238,8 +250,8 @@ func KeysetEditorleaf(km *keychord.RootNode, editor *editorleaf.Editorleaf) {
 			})
 		}
 
-		// ここでは bindPmKeymap は bind せずに nil にしておく
-		// miniBuffer のキーマップの中で bind する
+		// Leave bindPmKeymap nil here instead of binding it;
+		// it is bound in the minibuffer's keymap
 		pmSession := popupmenu.NewSession([]string{}, nil)
 		pm.Start(pmSession)
 
@@ -276,8 +288,22 @@ func KeysetEditorleaf(km *keychord.RootNode, editor *editorleaf.Editorleaf) {
 		var buffers *buffer.BufferSets
 
 		updateItems := func(filter string) []string {
-			// buffers = editor.GetBuffers() // All
-			buffers = editor.GetBuffersFilterByCharacters(filter)
+			// The most recently used first (the order of BufferSets); the
+			// text is matched as in Alt+p: with the name of the file, and
+			// "dir/name" with the directories just above it (see
+			// quickOpenMatchRank). The better matches first.
+			all := *editor.GetBuffers()
+			filtered := buffer.BufferSets{}
+			for _, i := range utils.RankIndexes(len(all), 0, func(i int) int {
+				name := all[i].GetPath()
+				if name == "" || !filepath.IsAbs(name) {
+					name = all[i].GetBase() // not a file (a scratch buffer)
+				}
+				return quickOpenMatchRank(name, filter)
+			}) {
+				filtered = append(filtered, all[i])
+			}
+			buffers = &filtered
 			if len(*buffers) == 1 {
 				if utils.IsSameFile((*buffers)[0].GetPath(), filter) {
 					return []string{}
@@ -301,7 +327,6 @@ func KeysetEditorleaf(km *keychord.RootNode, editor *editorleaf.Editorleaf) {
 		}
 
 		bindPmKeymap := func(km *keychord.RootNode, pm *manager.PopupmenuManagerStruct) {
-			// KeysetPopupmenuCommon(km, pm.Popupmenu())
 			km.Bind("Enter").Do(func() {
 				index, _ := pm.GetItem()
 				if index < 0 || index >= len(*buffers) {
@@ -314,8 +339,8 @@ func KeysetEditorleaf(km *keychord.RootNode, editor *editorleaf.Editorleaf) {
 			})
 		}
 
-		// ここでは bindPmKeymap は bind せずに nil にしておく
-		// miniBuffer のキーマップの中で bind する
+		// Leave bindPmKeymap nil here instead of binding it;
+		// it is bound in the minibuffer's keymap
 		pmSession := popupmenu.NewSession([]string{}, nil)
 		pm.Start(pmSession)
 
@@ -354,10 +379,10 @@ func KeysetEditorleaf(km *keychord.RootNode, editor *editorleaf.Editorleaf) {
 		}
 
 		mbSession := editorleaf.NewSession("File to save in: ", func(km *keychord.RootNode, miniEditor *editorleaf.Editorleaf) {
-			// 最初にデフォルトキーをマッピングする
+			// Map the default keys first
 			KeysetMinibufferCommon(km, miniEditor)
 
-			// このセッション専用のキーをマッピングする
+			// Map the keys specific to this session
 			km.Bind("Enter").Do(func() {
 				state.IfActive(InputMinibuffer, func() {
 					bytes, _, _ := mb.GetBytes()
@@ -405,26 +430,26 @@ func KeysetEditorleaf(km *keychord.RootNode, editor *editorleaf.Editorleaf) {
 		mb.Editor().MoveCursorEndOfFile()
 	})
 
-	// 表示の際の目安はこのあたりにしようと思う:
+	// Rough guidelines for the display:
 	//
-	// 1. コードファイルのファイル名の長さ
-	// - 8〜15文字 程度（拡張子込み）
+	// 1. Length of a code file name
+	// - about 8 to 15 characters (including the extension)
 	//
-	// 2. コードファイルの親ディレクトリー名の長さ
-	// - 4〜12文字 程度
+	// 2. Length of a code file's parent directory name
+	// - about 4 to 12 characters
 	//
-	// 3. コードの行数（1ファイルあたり）
-	// - 40〜300行 程度
+	// 3. Number of lines of code (per file)
+	// - about 40 to 300 lines
 	//
 	// 4. Label
 	// -
 
 	// --------------------------------------------------
 	// Open file / Find file
-	// シンボリックリンクの先がディレクトリーの場合 / 異常
+	// NOTE: behaves abnormally when a symbolic link points to a directory
 	km.Bind("Ctrl+X", "Ctrl+F").Do(func() {
 		const (
-			// Toggle focus 用に用意したが不要
+			// Prepared for toggling focus, but not needed
 			// InputMinibuffer utils.TargetValue = iota
 			// InputPopupmenu
 
@@ -455,15 +480,22 @@ func KeysetEditorleaf(km *keychord.RootNode, editor *editorleaf.Editorleaf) {
 		updateItems := func(filter string) {
 			items = []string{}
 
+			var names []string
 			for _, buff := range buffers {
 				item := filepath.Base(buff.Path)
 				if buff.IsDir && buff.Path != "." {
 					item += SEP
 				}
-				if filter != "" && !utils.ContainsOrderedAllCharacters(item, filter) {
-					continue
-				}
-				items = append(items, item)
+				names = append(names, item)
+			}
+			// The names are matched as in Alt+p (the name of a file, see
+			// quickOpenMatchRank): "mf" finds mark_format.go, and the
+			// characters only scattered in a name do not match. The better
+			// matches come first; the order of the directory among them.
+			for _, i := range utils.RankIndexes(len(names), 0, func(i int) int {
+				return quickOpenMatchRank(strings.TrimRight(names[i], SEP), filter)
+			}) {
+				items = append(items, names[i])
 			}
 			if len(items) == 1 {
 				if strings.TrimRight(items[0], SEP) == filter {
@@ -494,7 +526,7 @@ func KeysetEditorleaf(km *keychord.RootNode, editor *editorleaf.Editorleaf) {
 				base := items[index]
 
 				bytes, _, _ := mb.GetBytes()
-				current := string(bytes) // 入力途中の場合があるのでそのまま使用してはいけない
+				current := string(bytes) // May be incomplete input, so do not use it as is
 				dir = filepath.Dir(current)
 				if dir == "." /* || dir == "" */ {
 					dir = ""
@@ -546,7 +578,7 @@ func KeysetEditorleaf(km *keychord.RootNode, editor *editorleaf.Editorleaf) {
 				bytes, _, _ := mb.GetBytes()
 				path := string(bytes)
 
-				// FIX: "." はファイルとして開かず、"./" に展開して候補を出す
+				// FIX: do not open "." as a file; expand it to "./" and show candidates
 				if path == "." {
 					path = "." + SEP
 				}
@@ -563,7 +595,7 @@ func KeysetEditorleaf(km *keychord.RootNode, editor *editorleaf.Editorleaf) {
 					gecore.Echo.AddText(err.Error())
 					return
 				}
-				if info.IsDir() { // FIX: path != "." 条件を削除
+				if info.IsDir() { // FIX: removed the path != "." condition
 					path := strings.TrimRight(path, SEP) + SEP
 					mb.SetString(path)
 					mb.Editor().MoveCursorEndOfLine()
@@ -598,8 +630,8 @@ func KeysetEditorleaf(km *keychord.RootNode, editor *editorleaf.Editorleaf) {
 			})
 		}
 
-		// ここでは bindPmKeymap は bind せずに nil にしておく
-		// miniBuffer のキーマップの中で bind する
+		// Leave bindPmKeymap nil here instead of binding it;
+		// it is bound in the minibuffer's keymap
 		pmSession := popupmenu.NewSession([]string{}, nil)
 		pm.Start(pmSession)
 
@@ -625,8 +657,8 @@ func KeysetEditorleaf(km *keychord.RootNode, editor *editorleaf.Editorleaf) {
 				}
 				lastPath = path
 
-				// FIX: "." 入力中はカレントディレクトリーの項目を "." で絞り込む
-				// (.gitignore などの隠しファイルを探すケース)
+				// FIX: while "." is being typed, filter the current directory's entries by "."
+				// (for finding hidden files such as .gitignore)
 				if path == "." {
 					updateBuffers(".")
 					updateItems(".")
@@ -659,7 +691,7 @@ func KeysetEditorleaf(km *keychord.RootNode, editor *editorleaf.Editorleaf) {
 				// "." and "dir/." are such names too (".git/" and
 				// ".gitignore"; "./" is not the only thing they can be), so no
 				// "/" is added while the directory has other hidden entries.
-				if info.IsDir() && !hasSiblingWithPrefix(fsPath) { // FIX: path != "." 条件を削除 (上で処理済み)
+				if info.IsDir() && !hasSiblingWithPrefix(fsPath) { // FIX: removed the path != "." condition (handled above)
 					updateBuffers(fsPath)
 					updateItems("")
 					if result != keychord.DispatchExecuted {
@@ -671,10 +703,6 @@ func KeysetEditorleaf(km *keychord.RootNode, editor *editorleaf.Editorleaf) {
 						}
 					}
 				} else {
-					// buffers = []utils.FileEvent{}
-					// items = []string{}
-					// updateItems("")
-
 					// A file: keep listing its directory, narrowed by the name
 					// typed so far ("ge" also lists "ge.log"). Clearing the list
 					// here made the popupmenu empty at "ge".
@@ -682,12 +710,12 @@ func KeysetEditorleaf(km *keychord.RootNode, editor *editorleaf.Editorleaf) {
 					updateItems(filepath.Base(fsPath))
 				}
 			})
-			// 初期値: 開始ディレクトリー (home は "~") と区切り文字 ("~/ge/")。
-			// 開始ディレクトリーは、このワークスペースで最後に C-x C-f で開いた
-			// ファイルのディレクトリー、なければ編集中のファイルのディレクトリー
-			// (ディスク上にあるとき)、なければワークスペースの先頭のディレクトリー、
-			// なければ cwd (findFileStartDir)。
-			// 入力した名前はその下の名前になる。相対パスの扱いは今までと同じ。
+			// Initial value: the start directory (home as "~") plus a separator ("~/ge/").
+			// The start directory is the directory of the file last opened with C-x C-f
+			// in this workspace; otherwise the directory of the file being edited
+			// (when it is on disk); otherwise the workspace's first directory;
+			// otherwise the cwd (findFileStartDir).
+			// A typed name is taken relative to it. Relative paths are handled as before.
 			home, _ := userHomeDir()
 			initialString := findFileInitial(currentFindFileStartDir(editor.GetPath()), home)
 			lastPath = initialString

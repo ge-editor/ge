@@ -166,12 +166,6 @@ type minibufferLayer struct{}
 
 func (l *minibufferLayer) Name() string { return "minibuffer" }
 
-// func (l *minibufferLayer) Active() bool { return true }
-/*
-func (l *minibufferLayer) Active() bool {
-	return !modeManager.IsInMode()
-}
-*/
 func (l *minibufferLayer) Active() bool {
 	if o, ok := modeManager.CurrentMode().(mode.InputOverMinibuffer); ok && o.OverMinibuffer() {
 		return false

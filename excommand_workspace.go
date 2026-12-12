@@ -135,49 +135,65 @@ func saveWorkspaceNow(w *workspace.Workspace) {
 // workspace-or-roottree-rename
 // ----------------------------------------------------------------------
 
-// renameTarget is a workspace ("ge") or a RootTree ("ge.main").
+// renameTarget is a workspace ("ge") or a RootTree ("ge.main"). The name is
+// the display name ("a/ge", "a/ge.main" when two workspaces are named ge; see
+// workspace.DisplayName).
 type renameTarget struct {
 	name string // "workspace-name" or "workspace-name.roottreename"
 	w    *workspace.Workspace
 	rt   *tree.RootTreeStruct // nil: the workspace itself
+	// alias is the plain name of a workspace that has a display name of
+	// its own ("ge" for "a/ge"): it is accepted when typed (the current
+	// workspace wins when several have it), but not offered by completion.
+	alias bool
 }
 
 func renameTargets() []renameTarget {
 	var targets []renameTarget
-	for _, w := range workspace.All() {
-		targets = append(targets, renameTarget{name: w.Name, w: w})
+	all := workspace.All()
+	names := workspace.DisplayNames(workspace.OpenRefs()) // in the order of All
+	for i, w := range all {
+		shown := w.Name
+		if i < len(names) {
+			shown = names[i]
+		}
+		targets = append(targets, renameTarget{name: shown, w: w})
 		for _, rt := range w.RootTrees {
-			targets = append(targets, renameTarget{name: workspace.QualifiedName(w, rt), w: w, rt: rt})
+			targets = append(targets, renameTarget{name: shown + workspace.NameSeparator + rt.Name, w: w, rt: rt})
+		}
+		if shown != w.Name {
+			targets = append(targets, renameTarget{name: w.Name, w: w, alias: true})
+			for _, rt := range w.RootTrees {
+				targets = append(targets, renameTarget{name: workspace.QualifiedName(w, rt), w: w, rt: rt, alias: true})
+			}
 		}
 	}
 	return targets
 }
 
-// completeRenameTargets lists the workspaces and RootTrees that contain the
-// characters of input in order. It only completes the first argument: once a
-// space is typed the new name follows.
+// completeRenameTargets lists the workspaces and RootTrees that match input
+// (utils.MatchRank), the better matches first. It only completes the first
+// argument: once a space is typed the new name follows.
 func completeRenameTargets(input string) []string {
 	input = strings.TrimSpace(input)
 	if strings.ContainsAny(input, " \t") {
 		return nil
 	}
-	var items []string
+	var names []string
 	seen := map[string]bool{}
 	for _, t := range renameTargets() {
-		if seen[t.name] {
-			continue
-		}
-		if input == "" || utils.ContainsOrderedAllCharacters(t.name, input) {
+		if !t.alias && !seen[t.name] {
 			seen[t.name] = true
-			items = append(items, t.name)
+			names = append(names, t.name)
 		}
 	}
-	return items
+	return utils.FilterRanked(names, input, 0)
 }
 
 // findRenameTarget splits text into a target and the rest ("ge.main extra"
 // -> ge.main, "extra"). The longest target name wins, so names that contain
-// spaces work. When workspaces share a name, the one that is current wins.
+// spaces work. A display name ("a/ge") names one workspace; the plain name of
+// workspaces that share it ("ge") is the current one, if it is one of them.
 func findRenameTarget(text string) (renameTarget, string, error) {
 	targets := renameTargets()
 	sort.SliceStable(targets, func(i, j int) bool { return len(targets[i].name) > len(targets[j].name) })
@@ -215,7 +231,12 @@ func findRenameTarget(text string) (renameTarget, string, error) {
 	if len(current) == 1 {
 		return current[0], rest, nil
 	}
-	return renameTarget{}, "", fmt.Errorf("%s is ambiguous: %d workspaces have that name", matches[0].name, len(matches))
+	// Several workspaces have the plain name: name them as the menu does.
+	var shown []string
+	for _, t := range matches {
+		shown = append(shown, workspace.DisplayName(t.w))
+	}
+	return renameTarget{}, "", fmt.Errorf("%s is ambiguous: %s", matches[0].name, strings.Join(shown, ", "))
 }
 
 func runWorkspaceRename(ctx context.Context, args []string) (bool, error) {
@@ -226,7 +247,7 @@ func runWorkspaceRename(ctx context.Context, args []string) (bool, error) {
 		if w == nil {
 			return true, nil
 		}
-		promptRename(renameTarget{name: w.Name, w: w}, "", false)
+		promptRename(renameTarget{name: workspace.DisplayName(w), w: w}, "", false)
 		return true, nil
 	}
 	t, newName, err := findRenameTarget(text)
@@ -302,11 +323,14 @@ func renameTargetTo(t renameTarget, newName string) error {
 		err = t.w.Rename(newName)
 	} else {
 		err = t.w.RenameRootTree(t.rt, newName)
-		newQualified = workspace.QualifiedName(t.w, t.rt)
+		newQualified = workspace.QualifiedDisplayName(t.w, t.rt)
 	}
 	if err != nil {
 		gecore.Echo.AddText("⚠" + err.Error()).WithStyle(theme.ColorEchoRed)
 		return err
+	}
+	if t.rt == nil {
+		newQualified = workspace.DisplayName(t.w) // with its folders when the new name is shared
 	}
 	msg := fmt.Sprintf("Renamed %s to %s", t.name, newQualified)
 	if t.rt == nil && t.w.PathDecided() && !t.w.IsDefault() {
@@ -346,10 +370,11 @@ func parseScopeValue(s string) (pathscope.Kind, error) {
 
 // describeWorkspaceScope shows the setting of w:
 //
-//	Scope  default: current  mark: current
+//	Scope  default: current  mark: current (session)  recent: all
 //
 // The default is "-" when it is not set; the features show the kind that
-// applies to them.
+// applies to them, "(session)" when it was chosen in this run of ge ("|all"
+// in the Mark list, explorer-scope, ...) and is not saved.
 func describeWorkspaceScope(w *workspace.Workspace) string {
 	s := w.ScopeSettings()
 	def := "-"
@@ -358,9 +383,18 @@ func describeWorkspaceScope(w *workspace.Workspace) string {
 	}
 	parts := []string{"default: " + def}
 	for _, f := range pathscope.Features() {
-		parts = append(parts, fmt.Sprintf("%s: %s", f, s.For(f)))
+		parts = append(parts, fmt.Sprintf("%s: %s", f, describeFeatureScope(w, f)))
 	}
 	return "Scope  " + strings.Join(parts, "  ")
+}
+
+// describeFeatureScope is the kind of f in w, with "(session)" when it was
+// chosen in this run of ge.
+func describeFeatureScope(w *workspace.Workspace, f pathscope.Feature) string {
+	if k, ok := w.SessionScope(f); ok {
+		return string(k) + " (session)"
+	}
+	return string(w.ConfiguredScope(f))
 }
 
 // runWorkspaceScope implements
@@ -371,7 +405,9 @@ func describeWorkspaceScope(w *workspace.Workspace) string {
 //	workspace-set-scope mark all         set the scope of a feature
 //	workspace-set-scope mark inherit     remove the entry of a feature
 //
-// The change is saved with the workspace by the auto-save.
+// The change is saved with the workspace by the auto-save. It drops the kind
+// chosen in this run of ge for the feature (all of them for the default),
+// so that the setting applies at once.
 func runWorkspaceScope(ctx context.Context, args []string) (bool, error) {
 	w := workspace.Current()
 	if w == nil {
@@ -383,7 +419,7 @@ func runWorkspaceScope(ctx context.Context, args []string) (bool, error) {
 		gecore.Echo.AddText(describeWorkspaceScope(w))
 	case 1:
 		if f := pathscope.Feature(fields[0]); f.Known() {
-			gecore.Echo.AddText(fmt.Sprintf("Scope[%s]: %s", f, w.Scope(f)))
+			gecore.Echo.AddText(fmt.Sprintf("Scope[%s]: %s", f, describeFeatureScope(w, f)))
 			return true, nil
 		}
 		setWorkspaceScope(w, "", fields[0])
@@ -432,12 +468,7 @@ func completeWorkspaceScope(input string) []string {
 			all = append(all, string(f))
 		}
 		all = append(all, scopeValues()...)
-		for _, item := range all {
-			if first == "" || utils.ContainsOrderedAllCharacters(item, first) {
-				items = append(items, item)
-			}
-		}
-		return items
+		return utils.FilterRanked(all, first, 0)
 	}
 	if !pathscope.Feature(first).Known() {
 		return nil
@@ -446,10 +477,8 @@ func completeWorkspaceScope(input string) []string {
 	if rest == "" {
 		items = append(items, first)
 	}
-	for _, v := range scopeValues() {
-		if rest == "" || utils.ContainsOrderedAllCharacters(v, rest) {
-			items = append(items, first+" "+v)
-		}
+	for _, v := range utils.FilterRanked(scopeValues(), rest, 0) {
+		items = append(items, first+" "+v)
 	}
 	return items
 }

@@ -110,6 +110,3 @@ func (w *historyWalker) newer() (string, bool) {
 	}
 	return w.texts[w.index], true
 }
-
-// reset ends the walk: the next M-p starts again from the newest.
-func (w *historyWalker) reset() { *w = historyWalker{} }

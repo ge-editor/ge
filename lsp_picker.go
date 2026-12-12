@@ -21,9 +21,10 @@ const maxPickerRows = 200
 
 // pickFromList lets the user choose one of lines. The text typed in the
 // minibuffer, which starts as initial, keeps the lines whose filterTexts
-// entry contains all its characters in order (case-insensitively, as in the
-// other pickers). choose is called with the index of the chosen line in
-// lines, and not at all if the user cancels.
+// entry matches it (utils.MatchRank: every word of it, whole, at the start of
+// a word, anywhere or by the initials of the words; case-insensitively, as in
+// the other pickers), the better matches first. choose is called with the
+// index of the chosen line in lines, and not at all if the user cancels.
 //
 // filterTexts and lines must have the same length.
 func pickFromList(prompt, initial string, filterTexts, lines []string, choose func(index int)) {
@@ -42,17 +43,12 @@ func pickFromList(prompt, initial string, filterTexts, lines []string, choose fu
 	var shown []int
 
 	updateItems := func(filter string) []string {
-		shown = shown[:0]
-		rows := []string{}
-		for i := range lines {
-			if filter != "" && !utils.ContainsOrderedAllCharacters(filterTexts[i], filter) {
-				continue
-			}
-			shown = append(shown, i)
-			rows = append(rows, lines[i])
-			if len(rows) >= maxPickerRows {
-				break
-			}
+		shown = utils.RankIndexes(len(lines), maxPickerRows, func(i int) int {
+			return utils.MatchRank(filterTexts[i], filter)
+		})
+		rows := make([]string, len(shown))
+		for k, i := range shown {
+			rows[k] = lines[i]
 		}
 		return rows
 	}

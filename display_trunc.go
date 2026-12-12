@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/ge-editor/gecore/screen"
+	"github.com/ge-editor/gecore/workspace"
 	"github.com/ge-editor/theme"
 	"github.com/ge-editor/utils"
 )
@@ -130,11 +131,26 @@ func nameDirLines(names, dirs []string, width int) []string {
 	return lines
 }
 
+// workspaceMenuNameMax is the most cells of the workspace column of the
+// switch menu (see workspaceLines).
+const workspaceMenuNameMax = 32
+
+// truncWorkspaceLabel cuts the display name of a workspace to maxW cells. A
+// name with folders ("w1/x/ge", workspace.DisplayName) loses its head, so that
+// the name and the folders next to it stay: ".../x/ge". A plain name keeps its
+// head, as other names do.
+func truncWorkspaceLabel(s string, maxW int) string {
+	if strings.Contains(s, workspace.DisplaySeparator) {
+		return truncLeft(s, maxW)
+	}
+	return truncRight(s, maxW)
+}
+
 // workspaceLines formats the rows of the workspace switch menu (C-x p) as
 // "workspace  root tree": no title, no numbers and no separator, the two
 // columns aligned by their width on the screen.
 func workspaceLines(workspaces, rootTrees []string, width int) []string {
-	const maxName = 32
+	const maxName = workspaceMenuNameMax
 
 	cut := make([]string, len(workspaces))
 	w1 := 0

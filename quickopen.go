@@ -410,21 +410,22 @@ func quickOpenSymbolTargets(cur *editbuffer.EditBuffer) []*editbuffer.EditBuffer
 	return targets
 }
 
-// quickOpenFilterSymbols keeps the symbols whose name contains all the
-// characters of filter in order, at most limit of them. The order is kept:
-// the current file first, each file in the order of the document.
+// quickOpenFilterSymbols keeps the symbols whose name matches filter
+// (utils.MatchRank: "Open" and "opF" find OpenFile, the characters that are
+// only scattered in a name do not), the better matches first; at most limit
+// of them. Among the same rank the order is kept: the current file first,
+// each file in the order of the document.
 func quickOpenFilterSymbols(sources [][]quickOpenSymbol, filter string, limit int) []quickOpenSymbol {
-	var out []quickOpenSymbol
+	var all []quickOpenSymbol
 	for _, src := range sources {
-		for _, s := range src {
-			if filter != "" && !utils.ContainsOrderedAllCharacters(s.symbol.Name, filter) {
-				continue
-			}
-			out = append(out, s)
-			if len(out) >= limit {
-				return out
-			}
-		}
+		all = append(all, src...)
+	}
+	idx := utils.RankIndexes(len(all), limit, func(i int) int {
+		return utils.MatchRank(all[i].symbol.Name, filter)
+	})
+	out := make([]quickOpenSymbol, len(idx))
+	for k, i := range idx {
+		out[k] = all[i]
 	}
 	return out
 }

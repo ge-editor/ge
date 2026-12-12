@@ -169,7 +169,6 @@ type multiCursorCommand struct{}
 
 func (multiCursorCommand) Name() string { return "multiple-cursors" }
 
-// func (multiCursorCommand) Aliases() []string { return []string{"multiple-cursors"} }
 func (multiCursorCommand) Description() string {
 	return "Define multiple cursors (Space: set/unset, Enter: finish, C-g: quit)."
 }

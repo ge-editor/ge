@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/ge-editor/editorleaf"
 	"github.com/ge-editor/editorleaf/mark"
@@ -15,6 +16,8 @@ import (
 //
 //	[Workspace-name...] file-name... LineNumber text at the mark...
 //
+// The workspace is its display name ("a/ge" when two workspaces are named
+// ge; see labelMarkWorkspaces).
 // The file name carries the name of the folder it is in ("ge/main.go"), and
 // a file directly in the home directory is shown as "~/notes.txt"; see
 // fileLabel. The columns are aligned; what is too long ends with "...". The
@@ -36,19 +39,47 @@ type markRow struct {
 }
 
 func newMarkRow(mk *mark.Mark, texts *editorleaf.MarkTextCache) markRow {
-	// The ID is the stable reference; the stored name is the fallback (the
-	// workspace may not be open, and may have been renamed since).
-	ws := mk.WorkspaceName
-	if mk.WorkspaceID != "" {
-		if w := workspace.FindByID(mk.WorkspaceID); w != nil {
-			ws = w.Name
-		}
-	}
 	return markRow{
-		workspace: ws,
+		workspace: markWorkspaceRef(mk).Name, // see labelMarkWorkspaces
 		file:      fileLabel(mk.FilePath, userHome()),
 		line:      mk.RowIndex + 1,
 		text:      texts.Text(mk),
+	}
+}
+
+// markWorkspaceRef is the workspace of mk by its name and file. The ID is the
+// stable reference: an open workspace gives its name and file now. The stored
+// ones are the fallback (the workspace may not be open, and may have been
+// renamed since).
+func markWorkspaceRef(mk *mark.Mark) workspace.NameRef {
+	if mk.WorkspaceID != "" {
+		if w := workspace.FindByID(mk.WorkspaceID); w != nil {
+			return w.Ref()
+		}
+	}
+	return workspace.NameRef{Name: mk.WorkspaceName, FilePath: mk.WorkspaceFilePath}
+}
+
+// labelMarkWorkspaces sets the workspace column of the rows of mks to the
+// display name of the workspace (workspace.DisplayNames): "a/ge" and "b/ge"
+// when two workspaces named ge are open or have marks in the list. The open
+// workspaces take part even without marks, so that a workspace is shown as in
+// the switch menu; a workspace that is not open is told apart by the file the
+// mark remembers. The filter matches the display name.
+func labelMarkWorkspaces(mks []*mark.Mark, rows map[*mark.Mark]markRow) {
+	refs := workspace.OpenRefs()
+	open := len(refs)
+	for _, mk := range mks {
+		refs = append(refs, markWorkspaceRef(mk))
+	}
+	names := workspace.DisplayNames(refs)
+	for i, mk := range mks {
+		r, ok := rows[mk]
+		if !ok || r.workspace == "" {
+			continue
+		}
+		r.workspace = names[open+i]
+		rows[mk] = r
 	}
 }
 
@@ -76,9 +107,43 @@ func fileLabel(path, home string) string {
 	return filepath.Base(dir) + "/" + name
 }
 
-// filterText is what the text filter of the Mark list is applied to.
-func (r markRow) filterText() string {
-	return r.workspace + " " + r.file + " " + utils.RemoveSymbols(r.text)
+// matchRank tells how well the row matches the text typed in the filter
+// input of the Mark list; a smaller rank is a better match, and -1 is no
+// match. Every term (the words of filter separated by spaces) must match one
+// of the columns, and the best of them counts:
+//
+//   - the text at the mark (what the row shows, symbols included: "err !=",
+//     "func (")
+//   - the file, as in Alt+p: its name, and "dir/name" with the folder above
+//     it (quickOpenMatchRank)
+//   - the name of the workspace
+//   - the line number, when the term is the number
+//
+// A column matches a term as utils.MatchTermRank says: whole, at its start,
+// at the start of a word, anywhere, or by the initials of its words; the
+// characters that are only scattered in a column do not match.
+func (r markRow) matchRank(filter string) int {
+	line := fmt.Sprint(r.line)
+	total := 0
+	for _, term := range strings.Fields(filter) {
+		best := -1
+		better := func(rank int) {
+			if rank >= 0 && (best < 0 || rank < best) {
+				best = rank
+			}
+		}
+		better(utils.MatchTermRank(r.text, term))
+		better(quickOpenMatchRank(r.file, term))
+		better(utils.MatchTermRank(r.workspace, term))
+		if term == line {
+			better(utils.MatchExact)
+		}
+		if best < 0 {
+			return -1
+		}
+		total += best
+	}
+	return total
 }
 
 // formatMarkItems formats the rows of mks (in this order) for a popup width
@@ -93,7 +158,7 @@ func formatMarkItems(mks []*mark.Mark, rows map[*mark.Mark]markRow, width int) [
 		if name == "" {
 			name = "-"
 		}
-		wsCols[i] = "[" + truncRight(name, markWorkspaceMax) + "]"
+		wsCols[i] = "[" + truncWorkspaceLabel(name, markWorkspaceMax) + "]"
 		fileCols[i] = truncRight(r.file, markFileMax)
 		wsW = max(wsW, textWidth(wsCols[i]))
 		fileW = max(fileW, textWidth(fileCols[i]))

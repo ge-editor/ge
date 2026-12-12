@@ -40,8 +40,8 @@ func TestHasSiblingWithPrefix(t *testing.T) {
 		"only":       false,
 		".git" + sep: false, // complete already
 		"gone":       false,
-		".":          true, // .git/ and .gitignore: "." is not complete
-		"..":         true, // ..data: ".." is not complete either
+		".":          true,  // .git/ and .gitignore: "." is not complete
+		"..":         true,  // ..data: ".." is not complete either
 		"..d":        true,  // ..data/ begins with it
 		"..data":     false, // the only one of that name: complete with "/"
 		"":           false,
@@ -111,7 +111,7 @@ func TestExpandTilde(t *testing.T) {
 		"~alice/x/y":    "/home/alice/x/y",
 		"~bob":          "~bob", // no such user: a name
 		"~bob/y":        "~bob/y",
-		"~a":            "~a", // typed so far
+		"~a":            "~a",     // typed so far
 		`\~alice`:       "~alice", // escaped: the name, though there is a user
 		`\~x`:           "~x",
 		`\~`:            "~",

@@ -75,6 +75,11 @@ type lspBuffer struct {
 	remove func()
 }
 
+// lspLogf receives the stderr of the language servers and the messages of
+// the LSP manager. It is set only in a debug build (lsp_log_debug.go); nil
+// discards them, so a release build does not format every line.
+var lspLogf func(format string, args ...any)
+
 func init() {
 	buffer.OnAppend(lspBufferAdded)
 	buffer.OnRemove(lspBufferRemoved)
@@ -385,9 +390,7 @@ func lspManagerFor(ws *workspace.Workspace, dir string) (*lsp.Manager, error) {
 		Dispatch:      editorleaf.DispatchUI,
 		OnDiagnostics: lspOnDiagnostics,
 		OnServerError: lspReportError,
-		Logf: func(format string, args ...any) {
-			gelog.Debug(fmt.Sprintf(format, args...))
-		},
+		Logf:          lspLogf,
 	})
 	if err != nil {
 		return nil, err

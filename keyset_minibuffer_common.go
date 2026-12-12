@@ -15,7 +15,7 @@ import (
 // forms, which bind it themselves; a session that does not bind Enter gets
 // the hint below.
 
-// Minibuffer の標準キーマッピング
+// KeysetMinibufferCommon maps the standard minibuffer keys.
 func KeysetMinibufferCommon(km *keychord.RootNode, editor *editorleaf.Editorleaf) {
 	KeysetEditorleafCommon(km, editor)
 

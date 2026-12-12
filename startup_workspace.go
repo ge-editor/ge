@@ -265,7 +265,7 @@ func setDefaultWorkspace(w *workspace.Workspace) {
 		return
 	}
 	if err := workspace.SetDefault(w); err != nil {
-		echoWorkspaceError(fmt.Sprintf("default workspace %s: %v", w.Name, err))
+		echoWorkspaceError(fmt.Sprintf("default workspace %s: %v", workspace.DisplayName(w), err))
 	}
 }
 

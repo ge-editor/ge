@@ -80,18 +80,22 @@ func markScopeStatus(kind pathscope.Kind, inScope, total int, typingCommand bool
 
 // listScope is the PathScope of one list shown in the minibuffer (the Mark
 // list, recent-open): what the filter input does with a scope command, Tab
-// and the state in the echo line. It starts from the setting of the current
-// workspace for its feature, is changed by a scope command, and is dropped
-// with the list: it never writes back to the workspace.
+// and the state in the echo line. It starts from the kind of the current
+// workspace for its feature (Workspace.Scope). A scope command changes it and
+// keeps the kind for the workspace until ge quits (Workspace.SetSessionScope):
+// the list opens with it again. It is never written to the workspace file.
 type listScope struct {
 	session *pathscope.Session
+	feature pathscope.Feature
+	w       *workspace.Workspace // the workspace the list was opened in; may be nil
 	mb      *editorleaf.MinibufferManagerStruct
 	notice  string // the error of a scope command, shown once in the echo line
 }
 
 func newListScope(f pathscope.Feature, mb *editorleaf.MinibufferManagerStruct) *listScope {
-	s := &listScope{mb: mb}
+	s := &listScope{feature: f, mb: mb}
 	if w := workspace.Current(); w != nil {
+		s.w = w
 		s.session = w.NewSession(f)
 	} else {
 		s.session = pathscope.NewSession(pathscope.All, nil)
@@ -126,7 +130,8 @@ func (s *listScope) showStatus(inScope, total int, typingCommand bool) {
 }
 
 // apply runs the filter input as a scope command when it is one, and reports
-// whether it was: then Enter must not open the selected entry. A command that
+// whether it was: then Enter must not open the selected entry. The kind is
+// kept for the workspace until ge quits (see listScope). A command that
 // changes the scope clears the input (the text filter starts again from
 // empty); a wrong one leaves it as typed and shows the error. The list is
 // rebuilt by the update that runs after every key.
@@ -146,6 +151,9 @@ func (s *listScope) apply() bool {
 		return true
 	}
 	s.session.Set(kind)
+	if s.w != nil {
+		s.w.SetSessionScope(s.feature, kind)
+	}
 	s.mb.SetStringAtEnd("")
 	return true
 }

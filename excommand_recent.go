@@ -15,7 +15,6 @@ import (
 	"github.com/ge-editor/gecore/tree"
 	"github.com/ge-editor/keychord"
 	"github.com/ge-editor/theme"
-	"github.com/ge-editor/utils"
 )
 
 // ESC x recent-open: choose a recently opened file from a list and open it in
@@ -24,8 +23,8 @@ import (
 // The list is the most recently opened file first (state.RecentFiles). Like
 // the Mark list it is narrowed by a PathScope (FeatureRecent, set per
 // workspace with workspace-set-scope) and by the text typed in the filter
-// input; "|all", "|workspaces" and "|current" change the scope of this list
-// only (see mark_scope.go).
+// input; "|all", "|workspaces" and "|current" change the scope, which the
+// list keeps for the workspace until ge quits (see mark_scope.go).
 
 func init() {
 	excommand.RegisterGlobal(&Command{
@@ -88,22 +87,19 @@ func startRecentOpen(editor *editorleaf.Editorleaf) {
 		filter, typingCommand := scope.input()
 
 		matcher := scope.Matcher()
-		shown = shown[:0]
-		inScope := 0
+		var inScopePaths []string
 		for _, p := range all {
 			// A file has no workspace ID: it is in the scope by its directory.
 			if matcher != nil && !matcher.Match("", p) {
 				continue
 			}
-			inScope++
-			if len(shown) >= maxPickerRows {
-				continue
-			}
-			if filter != "" && !utils.ContainsOrderedAllCharacters(p, filter) {
-				continue
-			}
-			shown = append(shown, p)
+			inScopePaths = append(inScopePaths, p)
 		}
+		inScope := len(inScopePaths)
+		// The text is matched as in Alt+p (quickOpenMatchRank): with the
+		// name of the file, and "dir/name" with the directories just above
+		// it; the better matches first, the most recent first among them.
+		shown = quickOpenFilterPaths(inScopePaths, filter, maxPickerRows)
 
 		items := recentLines(shown, popupTextWidth())
 		pm.SetItems(items)

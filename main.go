@@ -67,12 +67,9 @@ func main() {
 	overlay.OverlayManager().SetMinibuffer(editorleaf.MinibufferManager())
 	overlay.OverlayManager().SetEcho(gecore.Echo)
 
-	// Register Cancel Manager
-	// gecore.CancelManager().Register(manager.MinibufferManager())
-
 	// Register key dispatch pipeline layers (see key_dispatcher.go).
-	// keyset.go の init() で macroMode が設定済みであることが前提のため、
-	// (全 init() 完了後に実行される) main() の中で呼ぶ。
+	// This relies on macroMode having been set by init() in keyset.go, so it is
+	// called from main() (which runs after every init() has completed).
 	initKeyLayers()
 
 	gecore.InitQuitGuardManager(quit)
@@ -103,30 +100,30 @@ func main() {
 
 var tcellEvent chan tcell.Event
 
-// 描画要求。バッファ1で合流させる(何回要求されても保留は1つ)。
+// Draw requests. Buffered with size 1 so requests coalesce (at most one is pending however many are made).
 var drawReq = make(chan struct{}, 1)
 
-// 最新の draw 用 ctx。drawLoop が描画開始時に読む。
+// The ctx for the latest draw. drawLoop reads it when a draw starts.
 type ctxBox struct{ ctx context.Context }
 
 var latestDrawCtx atomic.Pointer[ctxBox]
 
-// requestDraw は main goroutine(mainLoop)からのみ呼ぶ。
-// 次の draw を1つだけ予約する。
+// requestDraw must be called only from the main goroutine (mainLoop).
+// It schedules exactly one next draw.
 func requestDraw() {
 	select {
 	case drawReq <- struct{}{}:
-	default: // すでに保留中なら合流
+	default: // Coalesce if a request is already pending
 	}
 }
 
-// newDrawCtx は、これから始まる draw の ctx を新しくする (前の世代は
-// キャンセルされる)。uiMu を持った状態で、状態を変えた直後に呼ぶ。
+// newDrawCtx renews the ctx for the upcoming draw (the previous generation
+// is canceled). Call it while holding uiMu, right after changing the state.
 //
-// draw も uiMu を持って走るので、ここで止まる draw は無い。以前は
-// requestDraw (uiMu の外) で Rotate していたため、イベント処理の直後に
-// uiMu を取って「最新の状態を描いている」draw をキャンセルし、同じ内容を
-// もう一度描き直すことがあった。
+// Draws also run while holding uiMu, so no draw is stopped here. Previously
+// the Rotate happened in requestDraw (outside uiMu), so a draw that had taken
+// uiMu right after event handling and was drawing the latest state could be
+// canceled and the same content drawn again.
 func newDrawCtx() {
 	latestDrawCtx.Store(&ctxBox{tree.ECM.Rotate("draw")})
 }
@@ -143,7 +140,7 @@ func eventLocked(tev tcell.Event) {
 	newDrawCtx()
 }
 
-// drawLoop は描画専用の goroutine。draw は常にこの1本でしか走らない。
+// drawLoop is the goroutine dedicated to drawing. Draws only ever run on this one goroutine.
 func drawLoop(stop <-chan struct{}, done chan<- struct{}) {
 	defer close(done)
 
@@ -155,8 +152,8 @@ func drawLoop(stop <-chan struct{}, done chan<- struct{}) {
 		}
 
 		uiMu.Lock()
-		// ctx はロックを取ってから読む: 描くのは今の状態で、その状態を
-		// 作ったイベントの ctx がこれ。
+		// Read the ctx after taking the lock: what is drawn is the current state,
+		// and this is the ctx of the event that produced that state.
 		box := latestDrawCtx.Load()
 		if box == nil {
 			uiMu.Unlock()
@@ -184,8 +181,8 @@ func mainLoop() {
 	done := make(chan struct{})
 	go drawLoop(stop, done)
 
-	// 終了時は実行中の draw をキャンセルし、drawLoop の終了を待ってから
-	// main() の defer で Screen.Fini() が走るようにする。
+	// On exit, cancel the running draw and wait for drawLoop to finish, so that
+	// Screen.Fini() runs in main()'s defer only after that.
 	defer func() {
 		close(stop)
 		tree.ECM.Rotate("draw")
@@ -225,8 +222,6 @@ func consumeMoreEvents() bool {
 
 	// Keep consuming events while they continue to arrive.
 	// Return when no event arrives within the timeout.
-	// timer := time.NewTimer(10 * time.Millisecond)
-	// timer := time.NewTimer(16 * time.Millisecond)
 	timer := time.NewTimer(8 * time.Millisecond)
 	defer timer.Stop()
 
@@ -252,15 +247,9 @@ func consumeMoreEvents() bool {
 	}
 }
 
-// debug
-// var drawCount int
-
 func draw(ctx context.Context) bool {
 	// The panes that did not change keep their cells (see screen.BeginFrame).
 	screen.BeginFrame()
-	// debug
-	// gecore.Echo.AddText(fmt.Sprintf("draw %d", drawCount))
-	// drawCount += 1
 
 	if overlay.OverlayManager().Draw(ctx) {
 		return true
@@ -284,21 +273,12 @@ func event(tev tcell.Event) {
 	// treesitter
 	editorleaf.ApplyPendingSyntaxUpdates()
 
-	/*
-		gelog.Debug("EVENT",
-			"type", fmt.Sprintf("%T", tev),
-			"event", fmt.Sprintf("%v", tev),
-		)
-	*/
-
 	switch ev := (tev).(type) {
 	case *tcell.EventInterrupt:
-		gelog.Debug("EventInterrupt")
 		if marker, ok := ev.Data().(string); ok && marker == remoteMarker {
 			handleRemoteJobs()
 			return
 		}
-		// gecore.Echo.AddText("Interrupt")
 
 		// treesitter debug
 		if marker, ok := ev.Data().(string); ok && marker == externalChangeMarker {
@@ -306,8 +286,6 @@ func event(tev tcell.Event) {
 			return
 		}
 		if marker, ok := ev.Data().(string); ok && marker == "ge-syntax-update" {
-			// gelog.Debug("ge-syntax-update")
-			// gecore.Echo.AddText("ge-syntax-update")
 			return
 		}
 

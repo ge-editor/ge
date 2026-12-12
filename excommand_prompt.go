@@ -64,8 +64,6 @@ func executeExtendedCommand() {
 
 	// Enter key. Carries out the Action the Prompt decides on.
 	onEnter := func() {
-		// gecore.Echo.AddText("OK")
-
 		index, _ := pm.GetItem()
 		action := prompt.Enter(input(), index)
 

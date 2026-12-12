@@ -20,7 +20,6 @@ func KeysetEditorleafCommon(editorKey *keychord.RootNode, editor *editorleaf.Edi
 
 	editorKey.Bind("Ctrl+L").Do(func() {
 		editor.Recenter()
-		// overlay.OverlayManager().Draw()
 		screen.Get().Post(tcell.NewEventResize(screen.Get().Size()))
 		gecore.Echo.AddText("")
 	})
@@ -96,10 +95,10 @@ func KeysetEditorleafCommon(editorKey *keychord.RootNode, editor *editorleaf.Edi
 
 		mbSession := editorleaf.NewSession(fmt.Sprintf("Goto line (1-%d): ", editor.RowsLength()),
 			func(km *keychord.RootNode, miniEditor *editorleaf.Editorleaf) {
-				// 最初にデフォルトキーをマッピングする
+				// Map the default keys first
 				KeysetMinibufferCommon(km, miniEditor)
 
-				// このセッション専用のキーをマッピングする
+				// Map the keys specific to this session
 				km.Bind("Enter").Do(func() {
 					bytes, _, _ := mbManager.GetBytes()
 					text := string(bytes)
@@ -153,9 +152,7 @@ func KeysetEditorleafCommon(editorKey *keychord.RootNode, editor *editorleaf.Edi
 	editorKey.Bind("Up").Do(editor.MoveCursorPrevLine)
 
 	editorKey.Bind("Ctrl+J").Do(func() { // "Ctrl+\\"
-		// editor.Autoindent()
 		editor.InsertRune('\n')
-		// editor.InsertString("\n")
 	})
 
 	// Backspace
