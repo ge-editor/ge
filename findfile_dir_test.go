@@ -98,3 +98,33 @@ func TestFindFileStartDirUnreadableAndLink(t *testing.T) {
 		t.Errorf("unreadable: got %q, want %q", got, ws)
 	}
 }
+
+func TestPhysicalPath(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symbolic links")
+	}
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// root/a/link -> root/b/c: "a/link/.." is b, as the file system lists it.
+	for _, d := range []string{"a", "b/c"} {
+		if err := os.MkdirAll(filepath.Join(root, d), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(filepath.Join(root, "b", "c"), filepath.Join(root, "a", "link")); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ in, want string }{
+		{root + "/a/link/../x.go", filepath.Join(root, "b", "x.go")}, // a new file too
+		{root + "/a/link/../", filepath.Join(root, "b")},
+		{root + "/a/../a/link/y", filepath.Join(root, "b", "c", "y")}, // the links are resolved with the ".."
+		{root + "/a/link/y", root + "/a/link/y"},                      // no "..": the link stays
+		{root + "/gone/../x", root + "/gone/../x"},                    // cannot be resolved: as it is
+	} {
+		if got := physicalPath(tc.in); got != tc.want {
+			t.Errorf("physicalPath(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}

@@ -6,11 +6,10 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/gdamore/tcell/v3"
-
 	"github.com/ge-editor/editorleaf"
 	"github.com/ge-editor/gecore/workspace"
 	"github.com/ge-editor/keychord"
+	"github.com/ge-editor/locale"
 	"github.com/ge-editor/utils"
 )
 
@@ -158,24 +157,17 @@ func chooseWorkspaceFile(w *workspace.Workspace, path string, reprompt bool, don
 		return
 	}
 
-	mb := editorleaf.MinibufferManager()
-	prompt := fmt.Sprintf("%s already exists. Overwrite? [y/n]: ", filepath.Base(abs))
-	session := editorleaf.NewSession(prompt, func(km *keychord.RootNode, _ *editorleaf.Editorleaf) {
-		km.BindKeyEvent(func(ev tcell.EventKey) (string, keychord.KeyDispatchTransition) {
-			switch ev.Str() {
-			case "y", "Y":
-				mb.Close()
-				apply()
-			case "n", "N":
-				mb.Close()
-				if reprompt {
-					promptWorkspaceFileWith(w, path, done)
-				} else {
-					done(false)
-				}
+	prompt := fmt.Sprintf("%s already exists. Overwrite? ", filepath.Base(abs))
+	editorleaf.AskAnswer(prompt, editorleaf.YesNo, func(a locale.Answer) {
+		switch a {
+		case locale.AnswerYes:
+			apply()
+		case locale.AnswerNo:
+			if reprompt {
+				promptWorkspaceFileWith(w, path, done)
+			} else {
+				done(false)
 			}
-			return "", keychord.DispatchExecuted
-		})
+		}
 	})
-	mb.Start(session, nil)
 }

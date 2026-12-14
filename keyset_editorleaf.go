@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
-	"strings"
 
 	"github.com/gdamore/tcell/v3"
 
@@ -21,6 +20,7 @@ import (
 	"github.com/ge-editor/gecore/tree"
 	"github.com/ge-editor/gelog"
 	"github.com/ge-editor/keychord"
+	"github.com/ge-editor/locale"
 	"github.com/ge-editor/theme"
 	"github.com/ge-editor/utils"
 )
@@ -58,6 +58,14 @@ func KeysetEditorleaf(km *keychord.RootNode, editor *editorleaf.Editorleaf) {
 		}
 	})
 
+	// C-x s: save all the modified buffers (ESC x save-all). Asks only for a
+	// file changed on disk and for an unusual new file name.
+	km.Bind("Ctrl+X", "s").Do(editorleaf.SaveAllBuffers)
+
+	// C-x C-q: make the buffer read-only or editable again, as Emacs
+	// (ESC x read-only). The file and its permission are not changed.
+	km.Bind("Ctrl+X", "Ctrl+Q").Do(func() { runExCommand(editor, "read-only") })
+
 	// A design that requires importing the UI, as below, is not allowed:
 	// import
 	// The Session (gecore.Session) must not look at the UI state.
@@ -84,24 +92,18 @@ func KeysetEditorleaf(km *keychord.RootNode, editor *editorleaf.Editorleaf) {
 			mb := editorleaf.MinibufferManager()
 			if !mb.IsActive() {
 				base := filepath.Base(editor.GetPath())
-				prompt := fmt.Sprintf("Save changes to %s before closing? [y/n]: ", base)
-				mbSession := editorleaf.NewSession(prompt, func(km *keychord.RootNode, miniEditor *editorleaf.Editorleaf) {
-					km.BindKeyEvent(func(ev tcell.EventKey) (string, keychord.KeyDispatchTransition) {
-						switch ev.Str() {
-						case "y", "Y":
-							// Close first: a changed file on disk is asked
-							// about in the minibuffer, and the buffer is
-							// killed only after the answer.
-							mb.Close()
-							editor.SaveFileThen(killBuffer) // echo Wrote ...
-						case "n", "N":
-							killBuffer()
-							mb.Close()
-						}
-						return "", keychord.DispatchExecuted
-					})
+				prompt := fmt.Sprintf("Save changes to %s before closing? ", base)
+				// The minibuffer is closed first (AskAnswer): a changed
+				// file on disk is asked about in the minibuffer, and the
+				// buffer is killed only after the answer.
+				editorleaf.AskAnswer(prompt, editorleaf.YesNo, func(a locale.Answer) {
+					switch a {
+					case locale.AnswerYes:
+						editor.SaveFileThen(killBuffer) // echo Wrote ...
+					case locale.AnswerNo:
+						killBuffer()
+					}
 				})
-				mb.Start(mbSession, func(result keychord.KeyDispatchTransition) {})
 			}
 		} else {
 			killBuffer()
@@ -386,7 +388,7 @@ func KeysetEditorleaf(km *keychord.RootNode, editor *editorleaf.Editorleaf) {
 			km.Bind("Enter").Do(func() {
 				state.IfActive(InputMinibuffer, func() {
 					bytes, _, _ := mb.GetBytes()
-					newPath := string(bytes)
+					newPath = string(bytes) // read by the y/n below
 					if utils.IsSameFile(currentPath, newPath) {
 						mb.Close()
 						return
@@ -399,7 +401,7 @@ func KeysetEditorleaf(km *keychord.RootNode, editor *editorleaf.Editorleaf) {
 						editor.SaveFile()
 						return
 					}
-					mb.SetString(newPath + "\nThe file already exists. Do you want to overwrite it? [y/n]: ")
+					mb.SetString(newPath + "\n" + editorleaf.AnswerPrompt("The file already exists. Do you want to overwrite it? ", editorleaf.YesNo))
 					miniEditor.MoveCursorEndOfFile()
 					state.SetCurrent(InputYesNo)
 				})
@@ -408,13 +410,13 @@ func KeysetEditorleaf(km *keychord.RootNode, editor *editorleaf.Editorleaf) {
 				result := keychord.DispatchNotFound
 				state.IfActive(InputYesNo, func() {
 					result = keychord.DispatchExecuted
-					switch ev.Str() {
-					case "y", "Y":
+					switch locale.Current().Answer(ev.Str()) {
+					case locale.AnswerYes:
 						mb.Close() // see above
 						editor.ChangeFilePath(newPath)
 						editor.SaveFile()
 						return
-					case "n", "N":
+					case locale.AnswerNo:
 						mb.SetString(newPath)
 						miniEditor.MoveCursorEndOfFile()
 						state.SetCurrent(InputMinibuffer)
@@ -446,7 +448,6 @@ func KeysetEditorleaf(km *keychord.RootNode, editor *editorleaf.Editorleaf) {
 
 	// --------------------------------------------------
 	// Open file / Find file
-	// NOTE: behaves abnormally when a symbolic link points to a directory
 	km.Bind("Ctrl+X", "Ctrl+F").Do(func() {
 		const (
 			// Prepared for toggling focus, but not needed
@@ -469,9 +470,11 @@ func KeysetEditorleaf(km *keychord.RootNode, editor *editorleaf.Editorleaf) {
 
 		// openFile opens the path as it is typed. When the file is opened (a
 		// new file is too), its directory is where the next Find file of this
-		// workspace starts; C-g does not get here.
+		// workspace starts; C-g does not get here. The ".." of the path are
+		// those of the file system, as the directories were listed
+		// ("link/../x" is x next to what link points to; physicalPath).
 		openFile := func(path string) {
-			fsPath := expandTilde(path)
+			fsPath := physicalPath(expandTilde(path))
 			if _, err := editor.OpenFile(fsPath); err == nil {
 				rememberFindFileDir(fsPath)
 			}
@@ -483,7 +486,7 @@ func KeysetEditorleaf(km *keychord.RootNode, editor *editorleaf.Editorleaf) {
 			var names []string
 			for _, buff := range buffers {
 				item := filepath.Base(buff.Path)
-				if buff.IsDir && buff.Path != "." {
+				if buff.IsDir {
 					item += SEP
 				}
 				names = append(names, item)
@@ -493,12 +496,12 @@ func KeysetEditorleaf(km *keychord.RootNode, editor *editorleaf.Editorleaf) {
 			// characters only scattered in a name do not match. The better
 			// matches come first; the order of the directory among them.
 			for _, i := range utils.RankIndexes(len(names), 0, func(i int) int {
-				return quickOpenMatchRank(strings.TrimRight(names[i], SEP), filter)
+				return quickOpenMatchRank(trimSeps(names[i]), filter)
 			}) {
 				items = append(items, names[i])
 			}
 			if len(items) == 1 {
-				if strings.TrimRight(items[0], SEP) == filter {
+				if trimSeps(items[0]) == filter {
 					items = []string{}
 				}
 			}
@@ -519,32 +522,36 @@ func KeysetEditorleaf(km *keychord.RootNode, editor *editorleaf.Editorleaf) {
 			// entered, a file is filled in. open: the file that is typed already is
 			// opened (Enter); Tab only completes.
 			acceptCandidate := func(open bool) {
-				path := ""
-				dir := ""
-
 				index, _ := pm.GetItem()
 				base := items[index]
 
 				bytes, _, _ := mb.GetBytes()
 				current := string(bytes) // May be incomplete input, so do not use it as is
-				dir = filepath.Dir(current)
-				if dir == "." /* || dir == "" */ {
-					dir = ""
-					path = base
-				} else {
-					path = filepath.Join(dir, base)
+				// The directory as it is typed, with its separator: it is not
+				// cleaned, so "link/../" stays the directory that was listed
+				// (filepath.Join would make "link/.." the directory that has
+				// link). A name of the current directory that begins with "~"
+				// is escaped, so that it is not taken for a home directory.
+				dir, _ := filepath.Split(current)
+				path := dir + base
+				if dir == "" {
+					path = escapeTildeName(base)
 				}
 
 				info, err := os.Stat(expandTilde(path))
 				if errors.Is(err, os.ErrNotExist) {
-					path := filepath.Join(filepath.Dir(dir), base)
+					parent := trimSeps(dir)
+					if parent == "" && dir != "" {
+						parent = dir // the root
+					}
+					path := filepath.Join(filepath.Dir(parent), base)
 					mb.SetString(path)
 				} else if err != nil {
 					gelog.Error(err.Error())
 					gecore.Echo.AddText(err.Error())
 				} else {
 					if info.IsDir() {
-						path := strings.TrimRight(path, SEP) + SEP
+						path := trimSeps(path) + SEP
 						mb.SetString(path)
 						mb.Editor().MoveCursorEndOfLine()
 						updateBuffers(expandTilde(path))
@@ -578,9 +585,13 @@ func KeysetEditorleaf(km *keychord.RootNode, editor *editorleaf.Editorleaf) {
 				bytes, _, _ := mb.GetBytes()
 				path := string(bytes)
 
-				// FIX: do not open "." as a file; expand it to "./" and show candidates
-				if path == "." {
-					path = "." + SEP
+				// "." and "dir/." are the directory itself: they become "./"
+				// and "dir/" (not "dir/./"), and its entries are listed.
+				if d, name := filepath.Split(path); name == "." {
+					path = d
+					if path == "" {
+						path = "." + SEP
+					}
 				}
 
 				// "~" is the home directory; the minibuffer keeps what was typed.
@@ -595,8 +606,8 @@ func KeysetEditorleaf(km *keychord.RootNode, editor *editorleaf.Editorleaf) {
 					gecore.Echo.AddText(err.Error())
 					return
 				}
-				if info.IsDir() { // FIX: removed the path != "." condition
-					path := strings.TrimRight(path, SEP) + SEP
+				if info.IsDir() {
+					path := trimSeps(path) + SEP
 					mb.SetString(path)
 					mb.Editor().MoveCursorEndOfLine()
 					updateBuffers(expandTilde(path))
@@ -657,27 +668,22 @@ func KeysetEditorleaf(km *keychord.RootNode, editor *editorleaf.Editorleaf) {
 				}
 				lastPath = path
 
-				// FIX: while "." is being typed, filter the current directory's entries by "."
-				// (for finding hidden files such as .gitignore)
-				if path == "." {
-					updateBuffers(".")
-					updateItems(".")
-					return
-				}
-
 				// fsPath is the path of the file system ("~" is the home
 				// directory, and `\~x` is the name "~x"); path, as typed,
-				// is what the minibuffer shows and keeps.
+				// is what the minibuffer shows and keeps. listDir is the
+				// directory whose entries are listed, and name what is typed
+				// in it (findFileListTarget): "." and ".." while they are
+				// typed narrow the list (the hidden entries, "..data").
 				fsPath := expandTilde(path)
+				listDir, name := findFileListTarget(path)
 
 				info, err := os.Stat(fsPath)
 				if errors.Is(err, os.ErrNotExist) {
-					updateBuffers(filepath.Dir(fsPath))
-					base := filepath.Base(fsPath)
-					if base == "." {
-						base = ""
+					updateBuffers(listDir)
+					if name == "." {
+						name = ""
 					}
-					updateItems(base)
+					updateItems(name)
 					return
 				} else if err != nil {
 					gelog.Error(err.Error())
@@ -685,18 +691,16 @@ func KeysetEditorleaf(km *keychord.RootNode, editor *editorleaf.Editorleaf) {
 					return
 				}
 				// A directory whose name is also the beginning of other
-				// entries (".git/" and ".gitignore") is listed with them,
-				// like a file: adding "/" would take the others away.
-				//
-				// "." and "dir/." are such names too (".git/" and
-				// ".gitignore"; "./" is not the only thing they can be), so no
-				// "/" is added while the directory has other hidden entries.
-				if info.IsDir() && !hasSiblingWithPrefix(fsPath) { // FIX: removed the path != "." condition (handled above)
+				// entries (".git/" and ".gitignore", "ge/" and "GE.md") is
+				// listed with them, like a file: adding "/" would take the
+				// others away. "." and "dir/." are never complete (".." is
+				// always next to them); see hasSiblingWithPrefix.
+				if info.IsDir() && !hasSiblingWithPrefix(listDir, name, info) {
 					updateBuffers(fsPath)
 					updateItems("")
 					if result != keychord.DispatchExecuted {
 						b := mb.Editor().IsEndOfLine()
-						mb.SetString(strings.TrimRight(path, SEP) + SEP)
+						mb.SetString(trimSeps(path) + SEP)
 						mb.Editor().MoveCursorEndOfLine()
 						if b {
 							mb.Editor().MoveCursorEndOfLine()
@@ -706,8 +710,8 @@ func KeysetEditorleaf(km *keychord.RootNode, editor *editorleaf.Editorleaf) {
 					// A file: keep listing its directory, narrowed by the name
 					// typed so far ("ge" also lists "ge.log"). Clearing the list
 					// here made the popupmenu empty at "ge".
-					updateBuffers(filepath.Dir(fsPath))
-					updateItems(filepath.Base(fsPath))
+					updateBuffers(listDir)
+					updateItems(name)
 				}
 			})
 			// Initial value: the start directory (home as "~") plus a separator ("~/ge/").

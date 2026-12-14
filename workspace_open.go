@@ -198,6 +198,12 @@ func startWorkspaceOpen() {
 				return
 			}
 			e := shown[index]
+			// A file that was deleted is removed from the list, which stays
+			// open so that another row can be chosen.
+			if removeDeletedWorkspaceEntry(e) {
+				updateItems()
+				return
+			}
 			closeAll()
 			openWorkspaceEntry(e)
 		})
@@ -242,12 +248,25 @@ func openWorkspaceEntry(e workspaceHistoryEntry) {
 		switchToWorkspace(w)
 		return
 	}
-	if _, err := os.Stat(e.path); errors.Is(err, os.ErrNotExist) {
-		state.RemoveRecentWorkspace(e.path)
-		echoWorkspaceError(fmt.Sprintf("%s was deleted: removed from the list", displayWorkspacePath(e.path)))
+	if removeDeletedWorkspaceEntry(e) {
 		return
 	}
 	loadWorkspaceFile(e.path)
+}
+
+// removeDeletedWorkspaceEntry removes e from the list when its file was
+// deleted, and reports it in the echo line. An open workspace, or the default
+// workspace, is never removed.
+func removeDeletedWorkspaceEntry(e workspaceHistoryEntry) bool {
+	if e.isDefault || findWorkspaceByFile(e.path) != nil {
+		return false
+	}
+	if _, err := os.Stat(e.path); !errors.Is(err, os.ErrNotExist) {
+		return false
+	}
+	state.RemoveRecentWorkspace(e.path)
+	echoWorkspaceError(fmt.Sprintf("%s was deleted: removed from the list", displayWorkspacePath(e.path)))
+	return true
 }
 
 // openDefaultWorkspace switches to the default workspace, loads its file, or

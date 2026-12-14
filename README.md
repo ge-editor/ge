@@ -178,10 +178,10 @@ automatic completion ends when no candidate matches the filter.
 
 ### Recent Work
 
-- Reopen recently used workspaces with `workspace-open`; closing a workspace saves it first.
-- Disambiguate workspaces with the same name using the folders of their files, and retain scope selections for the current run.
-- Rank workspace, explorer and file matches consistently; improve text matching and truncation in the editor and utility packages.
-- Simplify shared editor, tree, rendering, logging, language and key handling code while preserving the supported workflows.
+- Add read-only buffer support, with clear reasons shown to editing commands, and save all writable buffers with `C-x s`.
+- Add localized yes/no prompts, diagnostic child rows under Explorer `|errors` and `|warnings`, and safe handling of deleted workspace-history entries.
+- Improve Find file completion for hidden names, `.` and `..`, tilde-prefixed entries, case-insensitive prefixes, and symlinked paths.
+- Improve editor diagnostics and region operations, and expose read-only and deleted-on-disk state in buffer and workspace views.
 
 ### Planned Features
 
@@ -471,7 +471,9 @@ Saving still checks the file: when it was changed on disk after it was read, ge 
 | `C-g` | Universal cancel button |
 | `C-x C-c` | Quit ge |
 | `C-x C-s` | Save file (may prompt) |
+| `C-x s` | Save all writable buffers |
 | `C-x C-w` | Save file as (prompt) |
+| `C-x C-q` | Toggle the buffer read-only state |
 | `C-x C-f` | Open file |
 | `C-x p` | Switch workspace / RootTree (workspace and RootTree names appear in aligned columns; workspaces that share a name are shown with their folders, `a/ge`) |
 | `M-g` (`Alt+g`) | Go to line (prompt) |

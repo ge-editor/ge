@@ -7,8 +7,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/gdamore/tcell/v3"
-
 	"github.com/ge-editor/editorleaf"
 	"github.com/ge-editor/gecore"
 	"github.com/ge-editor/gecore/manager"
@@ -16,6 +14,7 @@ import (
 	"github.com/ge-editor/gecore/tree"
 	"github.com/ge-editor/gecore/workspace"
 	"github.com/ge-editor/keychord"
+	"github.com/ge-editor/locale"
 	"github.com/ge-editor/theme"
 	"github.com/ge-editor/utils"
 )
@@ -261,22 +260,12 @@ func createRootTree(w *workspace.Workspace, name string) error {
 // selected RootTree on y.
 // Any other key is ignored, like the other y/n prompts; C-g cancels.
 func confirmDeleteRootTree(entry workspace.Entry) {
-	mb := editorleaf.MinibufferManager()
-	prompt := fmt.Sprintf("Delete RootTree %q from workspace %q? [y/n]: ", entry.RootTree.Name, workspace.DisplayName(entry.Workspace))
-
-	session := editorleaf.NewSession(prompt, func(km *keychord.RootNode, _ *editorleaf.Editorleaf) {
-		km.BindKeyEvent(func(ev tcell.EventKey) (string, keychord.KeyDispatchTransition) {
-			switch ev.Str() {
-			case "y", "Y":
-				mb.Close()
-				deleteRootTree(entry)
-			case "n", "N":
-				mb.Close()
-			}
-			return "", keychord.DispatchExecuted
-		})
+	prompt := fmt.Sprintf("Delete RootTree %q from workspace %q? ", entry.RootTree.Name, workspace.DisplayName(entry.Workspace))
+	editorleaf.AskAnswer(prompt, editorleaf.YesNo, func(a locale.Answer) {
+		if a == locale.AnswerYes {
+			deleteRootTree(entry)
+		}
 	})
-	mb.Start(session, nil)
 }
 
 // deleteRootTree removes rt from its workspace. If it is currently displayed,
@@ -418,22 +407,12 @@ func createWorkspace(name string) error {
 // (closeWorkspace). Any other key is ignored, like the other y/n prompts; C-g
 // cancels.
 func confirmCloseWorkspace(w *workspace.Workspace) {
-	mb := editorleaf.MinibufferManager()
-	prompt := fmt.Sprintf("Close workspace %q (%d root tree(s))? [y/n]: ", workspace.DisplayName(w), len(w.RootTrees))
-
-	session := editorleaf.NewSession(prompt, func(km *keychord.RootNode, _ *editorleaf.Editorleaf) {
-		km.BindKeyEvent(func(ev tcell.EventKey) (string, keychord.KeyDispatchTransition) {
-			switch ev.Str() {
-			case "y", "Y":
-				mb.Close()
-				closeWorkspace(w)
-			case "n", "N":
-				mb.Close()
-			}
-			return "", keychord.DispatchExecuted
-		})
+	prompt := fmt.Sprintf("Close workspace %q (%d root tree(s))? ", workspace.DisplayName(w), len(w.RootTrees))
+	editorleaf.AskAnswer(prompt, editorleaf.YesNo, func(a locale.Answer) {
+		if a == locale.AnswerYes {
+			closeWorkspace(w)
+		}
 	})
-	mb.Start(session, nil)
 }
 
 // closeWorkspace saves w and closes it: its RootTrees are removed from

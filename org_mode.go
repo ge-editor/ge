@@ -324,8 +324,8 @@ func orgRows(editor *editorleaf.Editorleaf) [][]byte {
 // step, and puts the cursor where it says. The ranges that were folded in
 // the rows it moves are folded again where they are now.
 func applyOrgEdit(editor *editorleaf.Editorleaf, ed org.Edit) {
-	if editor.EditBuffer().IsReadonly() {
-		orgError(errors.New("Buffer is read-only"))
+	if reason := editor.EditBuffer().ReadonlyReason(); reason != "" {
+		orgError(errors.New(reason))
 		return
 	}
 	type mark struct {

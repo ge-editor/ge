@@ -10,6 +10,7 @@ require (
 	github.com/ge-editor/gelog v0.9.0
 	github.com/ge-editor/keychord v0.9.0
 	github.com/ge-editor/language v0.9.0
+	github.com/ge-editor/locale v0.9.0
 	github.com/ge-editor/theme v0.9.0
 	github.com/ge-editor/utils v0.9.0
 )
@@ -20,7 +21,6 @@ require (
 	github.com/clipperhouse/displaywidth v0.11.0 // indirect
 	github.com/clipperhouse/uax29/v2 v2.7.0 // indirect
 	github.com/gdamore/encoding v1.0.1 // indirect
-	github.com/ge-editor/locale v0.9.0 // indirect
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/lucasb-eyer/go-colorful v1.4.1 // indirect
 	github.com/mattn/go-pointer v0.0.1 // indirect

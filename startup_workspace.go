@@ -8,14 +8,12 @@ import (
 	"sync"
 	"time"
 
-	"github.com/gdamore/tcell/v3"
-
 	"github.com/ge-editor/editorleaf"
 	"github.com/ge-editor/gecore"
 	"github.com/ge-editor/gecore/tree"
 	"github.com/ge-editor/gecore/workspace"
 	"github.com/ge-editor/gelog"
-	"github.com/ge-editor/keychord"
+	"github.com/ge-editor/locale"
 	"github.com/ge-editor/theme"
 )
 
@@ -98,23 +96,12 @@ func dirWorkspaceFile(dir string) string {
 // askLoadDirWorkspace asks in the minibuffer whether to load path in place of
 // initial. "n" (and C-g) keep initial, whose file stays undecided.
 func askLoadDirWorkspace(initial *workspace.Workspace, path string) {
-	mb := editorleaf.MinibufferManager()
-	prompt := fmt.Sprintf("Load workspace file %s? [y/n]: ", path)
-	session := editorleaf.NewSession(prompt, func(km *keychord.RootNode, _ *editorleaf.Editorleaf) {
-		km.BindKeyEvent(func(ev tcell.EventKey) (string, keychord.KeyDispatchTransition) {
-			switch ev.Str() {
-			case "y", "Y":
-				mb.Close()
-				if slices.Contains(workspace.All(), initial) {
-					loadStartupWorkspaces(initial, false, []string{path}, false)
-				}
-			case "n", "N":
-				mb.Close()
-			}
-			return "", keychord.DispatchExecuted
-		})
+	prompt := fmt.Sprintf("Load workspace file %s? ", path)
+	editorleaf.AskAnswer(prompt, editorleaf.YesNo, func(a locale.Answer) {
+		if a == locale.AnswerYes && slices.Contains(workspace.All(), initial) {
+			loadStartupWorkspaces(initial, false, []string{path}, false)
+		}
 	})
-	mb.Start(session, nil)
 }
 
 // loadStartupWorkspaces loads the default workspace (defaultWork) and the

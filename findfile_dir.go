@@ -4,6 +4,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/ge-editor/gecore/workspace"
 )
@@ -103,9 +104,39 @@ func rememberFindFileDir(fsPath string) {
 	if w == nil {
 		return
 	}
-	abs, err := filepath.Abs(fsPath)
+	abs, err := filepath.Abs(physicalPath(fsPath))
 	if err != nil {
 		return
 	}
 	w.SetLastFindFileDir(filepath.Dir(abs))
+}
+
+// physicalPath resolves the ".." of path as the file system does, which is how
+// Find file lists the directories: "link/.." is the parent of the directory
+// that link points to, not the directory that has link (filepath.Clean and
+// filepath.Abs, which work on the text). Only the directory part is resolved,
+// since the file may not exist yet (a new one), and only when it has a "..":
+// the symbolic links of the other paths stay as they are written.
+func physicalPath(path string) string {
+	dir, name := filepath.Split(path)
+	if !hasDotDot(dir) {
+		return path
+	}
+	real, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return path
+	}
+	return filepath.Join(real, name)
+}
+
+// hasDotDot reports whether one of the elements of path is "..".
+func hasDotDot(path string) bool {
+	for _, elem := range strings.FieldsFunc(path, func(r rune) bool {
+		return r == '/' || r == filepath.Separator
+	}) {
+		if elem == ".." {
+			return true
+		}
+	}
+	return false
 }

@@ -6,13 +6,12 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/gdamore/tcell/v3"
-
 	"github.com/ge-editor/editorleaf"
 	"github.com/ge-editor/explorerleaf"
 	"github.com/ge-editor/gecore"
 	"github.com/ge-editor/gecore/killbuffer"
 	"github.com/ge-editor/keychord"
+	"github.com/ge-editor/locale"
 )
 
 // File operations of the explorer (keyset_explorerleaf.go):
@@ -109,7 +108,7 @@ func explorerDelete(ex *explorerleaf.ExplorerLeaf) {
 	if isDir {
 		what = "directory " + tildePath(path) + "/ and everything in it"
 	}
-	askYesNo(fmt.Sprintf("Delete %s? [y/n]: ", what), func() {
+	askYesNo(fmt.Sprintf("Delete %s? ", what), func() {
 		err := fm.Delete(path, false)
 		if err == nil {
 			gecore.Echo.AddText("Moved to the trash: " + path)
@@ -119,7 +118,7 @@ func explorerDelete(ex *explorerleaf.ExplorerLeaf) {
 			gecore.Echo.AddText(err.Error())
 			return
 		}
-		askYesNo(fmt.Sprintf("%v. Delete %s permanently? [y/n]: ", err, filepath.Base(path)), func() {
+		askYesNo(fmt.Sprintf("%v. Delete %s permanently? ", err, filepath.Base(path)), func() {
 			if err := fm.Delete(path, true); err != nil {
 				gecore.Echo.AddText(err.Error())
 				return
@@ -129,23 +128,14 @@ func explorerDelete(ex *explorerleaf.ExplorerLeaf) {
 	})
 }
 
-// askYesNo shows prompt in the minibuffer and calls yes on "y". "n" closes
-// it; C-g cancels as everywhere.
+// askYesNo asks prompt followed by "[y/n]" in the minibuffer and calls yes
+// on y. n closes it; C-g cancels as everywhere.
 func askYesNo(prompt string, yes func()) {
-	mb := editorleaf.MinibufferManager()
-	session := editorleaf.NewSession(prompt, func(km *keychord.RootNode, _ *editorleaf.Editorleaf) {
-		km.BindKeyEvent(func(ev tcell.EventKey) (string, keychord.KeyDispatchTransition) {
-			switch ev.Str() {
-			case "y", "Y":
-				mb.Close()
-				yes()
-			case "n", "N":
-				mb.Close()
-			}
-			return "", keychord.DispatchExecuted
-		})
+	editorleaf.AskAnswer(prompt, editorleaf.YesNo, func(a locale.Answer) {
+		if a == locale.AnswerYes {
+			yes()
+		}
 	})
-	mb.Start(session, nil)
 }
 
 // tildePath shows the home directory as "~".
