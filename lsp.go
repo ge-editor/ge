@@ -199,6 +199,7 @@ func lspWorkspaceClosed(ws *workspace.Workspace) {
 			gelog.Error("lsp: shutdown", "workspace", ws.Name, "err", err)
 		}
 		delete(lspManagers, key)
+		lspDropFileDiagnostics(key)
 	}
 }
 
@@ -212,6 +213,7 @@ func lspShutdownAll() {
 			gelog.Error("lsp: shutdown", "err", err)
 		}
 		delete(lspManagers, key)
+		lspDropFileDiagnostics(key)
 	}
 }
 
@@ -381,6 +383,7 @@ func lspManagerFor(ws *workspace.Workspace, dir string) (*lsp.Manager, error) {
 		return m, nil
 	}
 
+	var m *lsp.Manager
 	m, err := lsp.NewManager(lsp.ManagerOptions{
 		RootPath: dir,
 		Servers: func(languageID string) (lsp.ServerConfig, bool) {
@@ -389,6 +392,13 @@ func lspManagerFor(ws *workspace.Workspace, dir string) (*lsp.Manager, error) {
 		},
 		Dispatch:      editorleaf.DispatchUI,
 		OnDiagnostics: lspOnDiagnostics,
+		OnFileDiagnostics: func(path string, items []lsp.FileDiagnostic) {
+			// Late calls of a Manager that was shut down (and maybe
+			// replaced under the same key) are ignored.
+			if lspManagers[key] == m {
+				lspSetFileDiagnostics(key, path, items)
+			}
+		},
 		OnServerError: lspReportError,
 		Logf:          lspLogf,
 	})

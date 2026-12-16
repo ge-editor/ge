@@ -178,10 +178,9 @@ automatic completion ends when no candidate matches the filter.
 
 ### Recent Work
 
-- Add read-only buffer support, with clear reasons shown to editing commands, and save all writable buffers with `C-x s`.
-- Add localized yes/no prompts, diagnostic child rows under Explorer `|errors` and `|warnings`, and safe handling of deleted workspace-history entries.
-- Improve Find file completion for hidden names, `.` and `..`, tilde-prefixed entries, case-insensitive prefixes, and symlinked paths.
-- Improve editor diagnostics and region operations, and expose read-only and deleted-on-disk state in buffer and workspace views.
+- Show language-server diagnostics for files that are not open in Explorer `|errors` and `|warnings`, with diagnostic child rows.
+- Reduce editor row-layout cache memory by reading glyphs from the laid-out text, and improve selected-row highlighting in Explorer.
+- Suspend the terminal process group with `C-z`, so the shell can resume the whole job with `fg`.
 
 ### Planned Features
 
@@ -511,6 +510,11 @@ or `..`.
 | `[F1]` | Show the language server's documentation for the symbol, or image information when on an embedded image. In the viewer, `C-SPC` sets or clears its local mark and `M-w` copies the region |
 | `[F2]` | Rename the symbol through the language server, after reviewing and confirming the proposed edits |
 | `[F3]` | Complete the identifier at the cursor using the language server |
+| `[F12]` | Go to the symbol definition through the language server (`lsp-goto-definition`) |
+| `Alt+]` | Go to the matching bracket when the language supports it |
+| `Alt+;` | Toggle comments on the lines between the mark and cursor |
+| `[F4]` | Select the word at the cursor; press again to change its case |
+| `Alt+F4` | Select the region between mark and cursor for case conversion |
 | `Alt+z` | Open an interactive shell in the current file's directory |
 | `[F8]` | Open an interactive shell in the directory of the current workspace |
 | `C-x C-o` | Switch view: press the label shown on a view to select it (`h`, `v`, `k` also work); `C-g` quits |

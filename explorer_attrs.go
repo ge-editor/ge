@@ -6,13 +6,15 @@
 //	|open     |o  files open in a buffer
 //	|dirty    |d  files whose buffer has changes that are not saved
 //	|marked       files with a Mark (of any workspace)
-//	|errors   |e  open files with an error of the language server
-//	|warnings |w  open files with a warning (or an error)
+//	|errors   |e  files with an error of the language server
+//	|warnings |w  files with a warning (or an error)
 //
-// The language servers report the files that are open in ge, so |errors and
-// |warnings see those only. Under each file they list its diagnostics (the
-// line and its code; Enter opens the place, the message is in the echo line):
-// see diagnosticRows.
+// A file open in a buffer has the diagnostics of the buffer (they follow the
+// edits); a file that is not open has those the server published for it
+// anyway (gopls reports every file of the packages it analyzes; see
+// lsp_file_diagnostics.go). Under each file |errors and |warnings list its
+// diagnostics (the line and its code; Enter opens the place, the message is
+// in the echo line): see diagnosticRows.
 
 package main
 
@@ -30,6 +32,7 @@ import (
 	"github.com/ge-editor/editorleaf/mark"
 	"github.com/ge-editor/explorerleaf"
 	"github.com/ge-editor/gecore/marks"
+	"github.com/ge-editor/language/lsp"
 )
 
 func init() {
@@ -43,29 +46,52 @@ func init() {
 	explorerleaf.RegisterFileAttr("marked", "has a Mark", func(path string) bool {
 		return markedPaths()[path]
 	})
-	explorerleaf.RegisterFileAttr("errors", "an error of the language server (open files)", func(path string) bool {
+	explorerleaf.RegisterFileAttr("errors", "an error of the language server", func(path string) bool {
 		return hasDiagnostic(path, diagnostic.Error)
 	}, "e")
-	explorerleaf.RegisterFileAttr("warnings", "a warning or error of the language server (open files)", func(path string) bool {
+	explorerleaf.RegisterFileAttr("warnings", "a warning or error of the language server", func(path string) bool {
 		return hasDiagnostic(path, diagnostic.Warning)
 	}, "w")
 	explorerleaf.RegisterFileAttrChildren("errors", func() map[string][]explorerleaf.AttrChild {
 		return diagnosticRows(diagnostic.Error)
-	}, diagnostic.Version)
+	}, diagnosticsVersion)
 	explorerleaf.RegisterFileAttrChildren("warnings", func() map[string][]explorerleaf.AttrChild {
 		return diagnosticRows(diagnostic.Warning)
-	}, diagnostic.Version)
+	}, diagnosticsVersion)
+}
+
+// diagnosticsVersion changes whenever the diagnostics of a buffer or of a
+// file not open change (both counters only grow).
+func diagnosticsVersion() uint64 {
+	return diagnostic.Version() + lspFileDiagsVersion.Load()
 }
 
 // diagnosticRows are the rows under the files of |errors (max Error) and
 // |warnings (max Warning): the diagnostics of severity max or a more severe
-// one of every open buffer, by the path of the file (absolute and clean, as
-// the explorer lists it), in the order of their positions.
+// one of every open buffer and of every file not open, by the path of the
+// file (absolute and clean, as the explorer lists it), in the order of their
+// positions.
 func diagnosticRows(max diagnostic.Severity) map[string][]explorerleaf.AttrChild {
-	if editorleaf.BufferSets == nil {
-		return nil
-	}
 	out := map[string][]explorerleaf.AttrChild{}
+	open := map[string]bool{}
+	if editorleaf.BufferSets != nil {
+		for _, bs := range *editorleaf.BufferSets {
+			if p := bs.EditBuffer.GetPath(); p != "" {
+				open[cleanAbs(p)] = true
+			}
+		}
+	}
+	for path, items := range lspFileDiagnostics() {
+		if open[path] {
+			continue // the buffer's diagnostics, below
+		}
+		if rows := fileDiagnosticRows(items, max); len(rows) > 0 {
+			out[path] = rows
+		}
+	}
+	if editorleaf.BufferSets == nil {
+		return out
+	}
 	for _, bs := range *editorleaf.BufferSets {
 		eb := bs.EditBuffer
 		p := eb.GetPath()
@@ -104,6 +130,33 @@ func diagnosticRows(max diagnostic.Severity) map[string][]explorerleaf.AttrChild
 	return out
 }
 
+// fileDiagnosticRows are the rows of the diagnostics of a file not open
+// (items sorted by position), as diagnosticRows makes them for a buffer.
+func fileDiagnosticRows(items []lsp.FileDiagnostic, max diagnostic.Severity) []explorerleaf.AttrChild {
+	var rows []explorerleaf.AttrChild
+	same := map[string]int{}
+	for _, d := range items {
+		sev := diagnostic.Severity(d.Severity)
+		if sev < diagnostic.Error || sev > max {
+			continue
+		}
+		msg := diagnosticMessage(diagnostic.Item{Severity: sev, Message: d.Message, Source: d.Source, Code: d.Code})
+		key := fmt.Sprintf("%d:%s", sev, msg)
+		same[key]++
+		badge, color := diagnosticBadge(sev)
+		rows = append(rows, explorerleaf.AttrChild{
+			Key:        fmt.Sprintf("%s#%d", key, same[key]),
+			Line:       d.Start.Row + 1,
+			Col:        d.Start.Col + 1,
+			Text:       d.Text,
+			Message:    msg,
+			Badge:      badge,
+			BadgeColor: color,
+		})
+	}
+	return rows
+}
+
 // diagnosticMessage is the text of it for the echo line, on one line:
 // "error: undefined: foo [compiler] (UndeclaredName)".
 func diagnosticMessage(it diagnostic.Item) string {
@@ -130,11 +183,17 @@ func diagnosticBadge(s diagnostic.Severity) (string, tcell.Color) {
 	return "W", tcell.NewRGBColor(235, 195, 80)
 }
 
-// hasDiagnostic reports whether the buffer of path has a diagnostic of
-// severity max or a more severe one (Error is 1).
+// hasDiagnostic reports whether the file path has a diagnostic of severity
+// max or a more severe one (Error is 1): its buffer's if it is open, else
+// one the language server reported for the file.
 func hasDiagnostic(path string, max diagnostic.Severity) bool {
 	eb := openBufferOf(path)
 	if eb == nil {
+		for _, d := range lspFileDiagnosticsOf(path) {
+			if s := diagnostic.Severity(d.Severity); s >= diagnostic.Error && s <= max {
+				return true
+			}
+		}
 		return false
 	}
 	for _, it := range diagnostic.Items(eb) {

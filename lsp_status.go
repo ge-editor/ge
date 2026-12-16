@@ -137,6 +137,7 @@ func lspRestart(eb *editbuffer.EditBuffer) error {
 			lspReportError(t.cfg.Command, fmt.Errorf("shutdown: %w", err))
 		}
 		delete(lspManagers, t.key)
+		lspDropFileDiagnostics(t.key)
 	}
 
 	// A new error of the new server is told again.
