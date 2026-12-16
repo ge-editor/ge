@@ -622,7 +622,7 @@ github.com/gdamore/tcell/v3 v3.5.0
 
 ## スクリーンショット
 
-<img src="./docs/screenshot.jpg" width="600" alt="ge テキストエディターのスクリーンショット">
+![Screenshot](../docs/screenshot.png)
 
 ## 謝辞
 

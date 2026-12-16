@@ -1,5 +1,7 @@
 # ge - Text Editor
 
+English | [日本語](README.ja.md)
+
 `ge` is a lightweight, Emacs-like text editor written in Go.
 
 **ge is not an extensible editor; it is a reconfigurable editor core.**
@@ -870,7 +872,7 @@ github.com/gdamore/tcell/v3 v3.5.0
 
 ## Screenshot
 
-<img src="./docs/screenshot.png" width="600" alt="ge text editor screenshot">
+![Screenshot](../docs/screenshot.png)
 
 ## Acknowledgements
 
