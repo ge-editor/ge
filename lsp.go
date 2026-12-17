@@ -31,6 +31,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/ge-editor/editorleaf"
@@ -185,36 +186,66 @@ func lspAttachExistingBuffers() {
 }
 
 // lspWorkspaceClosed stops the language servers of a closing workspace.
+// The Managers are closed here; waiting for the servers to exit is done on
+// another goroutine, so that a slow server does not hold the UI.
 func lspWorkspaceClosed(ws *workspace.Workspace) {
 	prefix := ws.ID + "\x00"
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-
+	var waits []func(context.Context) error
 	for key, m := range lspManagers {
 		if !strings.HasPrefix(key, prefix) {
 			continue
 		}
-		if err := m.Shutdown(ctx); err != nil {
-			gelog.Error("lsp: shutdown", "workspace", ws.Name, "err", err)
-		}
+		waits = append(waits, m.StartShutdown())
 		delete(lspManagers, key)
 		lspDropFileDiagnostics(key)
 	}
+	if len(waits) == 0 {
+		return
+	}
+	name := ws.Name
+	lspStopping.Add(1)
+	go func() {
+		defer lspStopping.Done()
+		lspWaitShutdown(waits, "workspace", name)
+	}()
 }
 
-// lspShutdownAll stops every language server; called before quitting.
+// lspStopping counts the workspaces whose servers are still being waited for
+// (lspWorkspaceClosed): quitting waits for them too (lspShutdownAll), so that
+// no server is left running.
+var lspStopping sync.WaitGroup
+
+// lspShutdownAll stops every language server; called before quitting. The
+// servers are waited for together, for 5 seconds in all.
 func lspShutdownAll() {
+	var waits []func(context.Context) error
+	for key, m := range lspManagers {
+		waits = append(waits, m.StartShutdown())
+		delete(lspManagers, key)
+		lspDropFileDiagnostics(key)
+	}
+	lspWaitShutdown(waits)
+	lspStopping.Wait() // each waits 5 seconds at most
+}
+
+// lspWaitShutdown waits for the Managers that waits are of (StartShutdown),
+// together, for 5 seconds in all, and logs their errors with logArgs.
+func lspWaitShutdown(waits []func(context.Context) error, logArgs ...any) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	for key, m := range lspManagers {
-		if err := m.Shutdown(ctx); err != nil {
-			gelog.Error("lsp: shutdown", "err", err)
-		}
-		delete(lspManagers, key)
-		lspDropFileDiagnostics(key)
+	var wg sync.WaitGroup
+	for _, wait := range waits {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if err := wait(ctx); err != nil {
+				gelog.Error("lsp: shutdown", append(logArgs[:len(logArgs):len(logArgs)], "err", err)...)
+			}
+		}()
 	}
+	wg.Wait()
 }
 
 // lspOpen starts synchronizing eb with the language server of its mode, if

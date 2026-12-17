@@ -94,7 +94,7 @@ func expandTilde(path string) string {
 		home = h
 	}
 
-	return strings.TrimRight(home, "/"+string(filepath.Separator)) + path[end:]
+	return strings.TrimRight(home, sepCutset) + path[end:]
 }
 
 // findFileInitial is the text that Find file starts with: the current
@@ -115,10 +115,18 @@ func findFileInitial(cwd, home string) string {
 	return dir
 }
 
+// sepCutset is the separators that end a path: "/", and on Windows `\` too.
+var sepCutset = func() string {
+	if filepath.Separator == '/' {
+		return "/"
+	}
+	return "/" + string(filepath.Separator)
+}()
+
 // trimSeps removes the separators at the end of path: "/", and on Windows
 // `\` as well, since both can be typed there.
 func trimSeps(path string) string {
-	return strings.TrimRight(path, "/"+string(filepath.Separator))
+	return strings.TrimRight(path, sepCutset)
 }
 
 // isTildeName reports whether the typed path is "~" or "~user" alone, with no

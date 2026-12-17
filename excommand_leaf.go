@@ -11,8 +11,8 @@ import (
 )
 
 // selectLeafCommand shows another leaf type (editorleaf, explorerleaf, ...)
-// in the current pane. The leaf it replaces is parked in the pane, not
-// closed: select its type again to get it back with its state.
+// in the current pane. The leaf it replaces is closed (see
+// tree.Tree.SelectLeaf); the buffers of an editor stay open.
 type selectLeafCommand struct{}
 
 func (selectLeafCommand) Name() string { return "select-leaf" }

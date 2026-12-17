@@ -180,9 +180,10 @@ automatic completion ends when no candidate matches the filter.
 
 ### Recent Work
 
-- Show language-server diagnostics for files that are not open in Explorer `|errors` and `|warnings`, with diagnostic child rows.
-- Reduce editor row-layout cache memory by reading glyphs from the laid-out text, and improve selected-row highlighting in Explorer.
-- Suspend the terminal process group with `C-z`, so the shell can resume the whole job with `fg`.
+- Fix memory that stayed allocated for as long as ge ran: `select-leaf` now closes the leaf it replaces, killed buffers are dropped from the git marks and the buffer lists of every workspace, the kill buffer keeps at most 120 entries, Tree-sitter parsers are freed when closed, and buffers in the same language share one Hunspell dictionary.
+- Save files safely: a file is written to a temporary file and renamed over the original, keeping its permissions and owner (symbolic links are followed; files with several hard links are still written in place). The state file is written the same way.
+- Type faster in large files: an edit inside a very long row lays out only the changed part again, Tree-sitter parses once per burst of edits, the spell and diagnostic layers are updated once per command, and the git marks wait until typing pauses.
+- Keep the UI responsive: Explorer reads git status in the background, deleted files are checked without holding the UI lock (slow file systems such as sshfs or NFS), and closing a workspace no longer waits for its language servers to exit.
 
 ### Planned Features
 
@@ -491,7 +492,9 @@ entries in that directory. The home
 directory is displayed as `~`; `~user` names another user's home directory.
 Prefix a tilde with a backslash (for example `\~notes`) to open a name that
 literally starts with `~`. Completion includes hidden entries when typing `.`
-or `..`.
+or `..`. In the prompt, `Tab` completes with the selected candidate, `Enter` opens
+it, and `M-Enter` opens the path as typed (a new file `foo` even while `foobar`
+is listed).
 
 ### View and buffer operations
 
@@ -515,6 +518,7 @@ or `..`.
 | `[F12]` | Go to the symbol definition through the language server (`lsp-goto-definition`) |
 | `Alt+]` | Go to the matching bracket when the language supports it |
 | `Alt+;` | Toggle comments on the lines between the mark and cursor |
+| `Alt+o` | Open the URL at the cursor; copies it to the kill buffer if no system opener is available |
 | `[F4]` | Select the word at the cursor; press again to change its case |
 | `Alt+F4` | Select the region between mark and cursor for case conversion |
 | `Alt+z` | Open an interactive shell in the current file's directory |
@@ -589,26 +593,24 @@ or `..`.
 
 | Key | Function |
 |---|---|
-| `C-s` | Open the search form. If results of earlier searches remain, ge first asks whether to clear them `[y/n]`; otherwise the new results overlap the old ones |
+| `C-s`, `C-r` | Open the search form. Results of earlier searches remain and the new results overlap them; the `Initialize` option of the form clears them |
 
-The form has the fields `Search` and `Replace` (the latter only while Replace is on). Both may have several rows. The results are updated as you type and stay after the form closes. `Enter` types a newline in a field. The form opens as it was left: the texts of `Search` and `Replace`, Replace on or off, and the conditions (Match Case, Whole word, Use Regex); the text is searched for again at once (the same results of the last search are refreshed, not overlapped). The search form of the explorer does the same with its fields, and keeps the result tree that is shown when it is of the same search.
+The form has a row of options (`Options: □Replace, ▣Match Case, □Whole word, □Use Regex, Initialize`) and the fields `Search` and `Replace` (the latter only while Replace is on). Both fields may have several rows. The results are updated as you type and stay after the form closes. `Enter` (or `C-j`) types a newline in a field. The form opens as it was left: the texts of `Search` and `Replace`, Replace on or off, and the conditions (Match Case, Whole word, Use Regex); the text is searched for again at once (the same results of the last search are refreshed, not overlapped). The search form of the explorer does the same with its fields, and keeps the result tree that is shown when it is of the same search. Its option row has `Scope: current` (current workspace / all workspaces) instead of `Initialize`.
 
 | Key (in the form) | Function |
 |---|---|
-| `Tab` | Move to the other field |
-| `M-r` | Toggle Replace |
-| `M-c` | Toggle Match Case |
-| `M-w` | Toggle Whole word |
-| `M-x` | Toggle Use Regex |
+| `Tab`, `S-Tab` | Move the focus: `Search` → `Replace` (while Replace is on) → the option row → `Search` (`S-Tab` the other way) |
+| `Left`, `Right` (`C-b`, `C-f`) | On the option row: choose an option |
+| `Space` | On the option row: switch the chosen option (`Replace`, `Match Case`, `Whole word`, `Use Regex`); on `Initialize`, clear all search results and search the text again |
 | `C-s` | Move to next match |
 | `C-r` | Move to previous match |
-| `M-Enter` | Without Replace: finish the search. With Replace: replace this match and go to the next |
+| `M-Enter` | With Replace: replace this match and go to the next |
 | `M-a` | With Replace: replace all matches (one undo step), then finish |
 | `M-p` | Bring the older text of the history of this field (what was searched for, or what was replaced with) |
 | `M-n` | Bring the newer text of the history of this field; after the newest, what you had typed |
-| `C-g` | Cancel |
+| `C-g` | Close the form; the results stay |
 
-The history is kept for the next time (`search_history.json` in the state directory, next to the ESC x history). What is searched for is recorded when you go to a match (`C-s`, `C-r`), replace, finish with `M-Enter`, or the form is closed; what is replaced with is recorded when you replace. Each text is recorded as typed, including blanks at its ends and an empty replacement.
+The history is kept for the next time (`search_history.json` in the state directory, next to the ESC x history). What is searched for is recorded when you go to a match (`C-s`, `C-r`), replace, or the form is closed; what is replaced with is recorded when you replace. Each text is recorded as typed, including blanks at its ends and an empty replacement.
 
 ### Mark and region operations
 
@@ -780,7 +782,7 @@ Start with `ESC-x multiple-cursors`. While defining, the other keys move the rea
 | Key | Function |
 |---|---|
 | `Space` | Set or unset a cursor at the real cursor (defining) |
-| `Enter` | Finish defining: only the multiple cursors are shown, and typing, `Enter`, `Backspace`, `Delete`, `C-d`, `C-k`, `C-y`, and `Tab` act at every cursor. The cursor movement keys (`C-f`, `C-b`, `C-n`, `C-p`, `C-a`, `C-e`, arrows, `Home`, `End`) move all cursors |
+| `Enter` | Finish defining: only the multiple cursors are shown, and typing, `Enter`, `C-j`, `Backspace`, `C-h`, `Delete`, `C-d`, `C-k`, `C-u`, `C-y`, and `Tab` act at every cursor. The cursor movement keys (`C-f`, `C-b`, `C-n`, `C-p`, `C-a`, `C-e`, arrows, `Home`, `End`) move all cursors |
 | `C-g` | Leave the mode and discard the cursors |
 
 ### Explorer leaf
@@ -798,6 +800,9 @@ Start with `ESC-x multiple-cursors`. While defining, the other keys move the rea
 | `Delete` | Files mode: delete the selected file or directory after `y/n`. It is moved to the trash when possible; otherwise it asks again before deleting it permanently. Workspace directories are not deleted |
 | `Insert` | Files mode: ask for a name and create a file in the selected directory (or next to the selected file). `sub/name` makes the directories too; a name ending with `/` makes a directory |
 | `C-w` | Copy the full path of the selected entry to the kill buffer (Files and Search modes) |
+| `+` / `-` | Search mode: unfold / fold the selected row of the result tree; `-` on a folded row goes to its parent. In the other modes they are typed into the filter |
+| `C-s` | Open the search form of the explorer (switching to the Search mode with `Tab` opens it too) |
+| `C-x k` | Close the Explorer pane when another pane remains |
 
 In Files mode, type attribute terms such as `|modified`, `|untracked`, `|changed`, `|open`, `|dirty`, `|marked`, `|errors`, or `|warnings` to filter by row attributes. Terms separated by spaces are combined; comma-separated names in one term are alternatives. `|` names are described in the echo line while typing. `|deleted` lists Git-deleted files that are no longer on disk; activating one explains how to restore it.
 
@@ -807,7 +812,7 @@ In Files mode, type attribute terms such as `|modified`, `|untracked`, `|changed
 |---|---|
 | `C-x (` | Start keyboard macro recording |
 | `C-x )` | Stop keyboard macro recording |
-| `C-x e` (`e...`) | Stop keyboard macro recording and execute it |
+| `C-x e` | Enter keyboard macro mode: each `e` runs the recorded macro; `C-g` quits |
 
 ## Function Keys on Editorleaf
 
@@ -816,6 +821,7 @@ In Files mode, type attribute terms such as `|modified`, `|untracked`, `|changed
 | `C-x o`, `[F7]` | Cycle through views |
 | `[F5]` | Switch to the next workspace |
 | `[F6]` | Switch to the next RootTree in the current workspace |
+| `[F1]` | Show the language server's documentation for the symbol, or image information when on an embedded image |
 | `[F2]` | Rename the symbol through the language server, after reviewing and confirming the proposed edits |
 | `[F3]` | Complete the identifier at the cursor using the language server |
 | `[F4]` | Select the word at the cursor; press again to change its case |
@@ -827,12 +833,6 @@ In Files mode, type attribute terms such as `|modified`, `|untracked`, `|changed
 | `Alt+;` | Toggle comments on the lines between the mark and cursor |
 | `Alt+o` | Open the URL at the cursor; copies it to the kill buffer if no system opener is available |
 | `lsp-goto-definition`, `[F12]` | Jump to the symbol's definition. |
-
-| `Alt+]` | Move to the matching bracket, skipping brackets in code comments and strings when supported by the language mode |
-| `Alt+;` | Toggle comments on the lines between the mark and cursor |
-| `Alt+o` | Open the URL at the cursor; copies it to the kill buffer if no system opener is available |
-| `lsp-goto-definition`, `[F12]` | Jump to the symbol's definition. |
-
 
 ## Remote Control
 
@@ -872,7 +872,7 @@ github.com/gdamore/tcell/v3 v3.5.0
 
 ## Screenshot
 
-![Screenshot](../docs/screenshot.png)
+![Screenshot](./docs/screenshot.png)
 
 ## Acknowledgements
 

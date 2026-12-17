@@ -17,6 +17,7 @@ import (
 	"github.com/gdamore/tcell/v3"
 
 	"github.com/ge-editor/editorleaf"
+	"github.com/ge-editor/editorleaf/buffer"
 	"github.com/ge-editor/editorleaf/editbuffer"
 	"github.com/ge-editor/gecore"
 	"github.com/ge-editor/gecore/excommand"
@@ -99,7 +100,19 @@ type gitFileState struct {
 	busy bool   // a goroutine is making the next result
 	seq  uint64 // the last computation started
 	pub  uint64 // the computation res comes from
+
+	// The text is compared again only once it has not changed for
+	// gitTextSettle (editVersion, editSince): copying it (gitLines) is done
+	// on the UI goroutine, and for a large file after every key it would
+	// slow the typing down. waking: a timer draws again when it settles.
+	editVersion uint64
+	editSince   time.Time
+	waking      bool
 }
+
+// gitTextSettle is how long the text must stay as it is before the marks
+// are made for it again. Meanwhile the old ones are drawn.
+const gitTextSettle = 300 * time.Millisecond
 
 var gitStates = map[*editbuffer.EditBuffer]*gitFileState{} // UI goroutine only
 
@@ -111,9 +124,23 @@ func gitStateOf(eb *editbuffer.EditBuffer) *gitFileState {
 	st := gitStates[eb]
 	if st == nil {
 		st = &gitFileState{}
-		gitStates[eb] = st
+		// Only the buffers of BufferSets are remembered: they are forgotten
+		// when they are killed (gitBufferRemoved). Any other buffer (one
+		// being killed, drawn once more) gets a state that is not kept, so
+		// that the map never holds a buffer that is gone.
+		if editorleaf.BufferSets != nil && editorleaf.BufferSets.BufferSet(eb) != nil {
+			gitStates[eb] = st
+		}
 	}
 	return st
+}
+
+// gitBufferRemoved forgets the state of a buffer that is killed. Without it
+// the map would keep the whole buffer (its rows, its undo history) and the
+// lines of its commit for as long as ge runs. A computation still running
+// for it publishes into the forgotten state, which is harmless.
+func gitBufferRemoved(eb *editbuffer.EditBuffer) {
+	delete(gitStates, eb)
 }
 
 // gitLines is the text of the rows, for the diff (a copy: the rows are edited
@@ -148,9 +175,13 @@ func (st *gitFileState) current(eb *editbuffer.EditBuffer) *gitResult {
 	}
 
 	// The text is copied only when it has to be compared again; a look at
-	// the repository alone does not need it.
+	// the repository alone does not need it. After an edit it is copied once
+	// the typing paused (the first marks of a file are made at once).
 	var lines []string
 	if !textSame {
+		if res != nil && res.path == path && st.waitForSettle(version, now) {
+			return res
+		}
 		lines = gitLines(eb)
 	}
 	st.seq++
@@ -167,6 +198,29 @@ func (st *gitFileState) current(eb *editbuffer.EditBuffer) *gitResult {
 		}
 	}()
 	return res
+}
+
+// waitForSettle reports whether the text of version changed less than
+// gitTextSettle ago; then a draw is asked for when it will have settled.
+// st.mu is held.
+func (st *gitFileState) waitForSettle(version uint64, now time.Time) bool {
+	if st.editVersion != version {
+		st.editVersion, st.editSince = version, now
+	}
+	wait := gitTextSettle - now.Sub(st.editSince)
+	if wait <= 0 {
+		return false
+	}
+	if !st.waking {
+		st.waking = true
+		time.AfterFunc(wait, func() {
+			st.mu.Lock()
+			st.waking = false
+			st.mu.Unlock()
+			postGitUpdate()
+		})
+	}
+	return true
 }
 
 // now makes the result up to date at once (force: the commit is read again
@@ -523,6 +577,7 @@ func showGitOriginal(text string, onCopy, onRevert func()) {
 
 func init() {
 	editorleaf.RegisterGutterProvider(gitGutterProvider)
+	buffer.OnRemove(gitBufferRemoved)
 
 	excommand.RegisterGlobal(&Command{
 		CommandName:        "git-hunk-show",

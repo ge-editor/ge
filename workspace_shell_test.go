@@ -43,7 +43,8 @@ func TestWorkspaceShellDir(t *testing.T) {
 		want string
 	}{
 		{"ge . (not saved)", &workspace.Workspace{Name: "a_a", Directories: []string{proj}, FilePath: initialFile}, proj},
-		{"saved", &workspace.Workspace{Name: "a_a", Directories: []string{proj}, FilePath: filepath.Join(other, "w"+workspace.FileExt)}, other},
+		// A saved workspace is named after its file (workspace.NameOfFile).
+		{"saved", &workspace.Workspace{Name: "w", Directories: []string{proj}, FilePath: filepath.Join(other, "w"+workspace.FileExt)}, other},
 		{"default", &workspace.Workspace{Name: workspace.DefaultName, FilePath: defaultFile}, filepath.Dir(defaultFile)},
 		{"renamed default", &workspace.Workspace{Name: "rename", FilePath: defaultFile}, proj},
 		{"from the menu (not saved)", &workspace.Workspace{Name: "m", FilePath: initialFile}, proj},

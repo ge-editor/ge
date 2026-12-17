@@ -64,11 +64,19 @@ func stopExternalChangeWatcher() {
 // refreshDeletedFiles looks whether the files of the buffers are still on
 // disk, and reports whether a mode line has to be drawn again (the loop
 // draws after the event that postExternalChange sends). It changes the
-// state of the buffers, so it runs with uiMu held.
+// state of the buffers, so that part runs with uiMu held; the stats do not.
 func refreshDeletedFiles() bool {
 	uiMu.Lock()
+	probes := editorleaf.DeletionProbes()
+	uiMu.Unlock()
+
+	// The stats without the lock: on a slow file system (sshfs, NFS) they
+	// would hold the keys and the draws.
+	probes.Stat()
+
+	uiMu.Lock()
 	defer uiMu.Unlock()
-	return editorleaf.RefreshDeletedFiles()
+	return probes.Apply()
 }
 
 // externalChangeWaiting reads the leaf state, so it runs with uiMu held.
