@@ -274,8 +274,9 @@ func KeysetEditorleaf(km *keychord.RootNode, editor *editorleaf.Editorleaf) {
 			// text is matched as in Alt+p: with the name of the file, and
 			// "dir/name" with the directories just above it (see
 			// quickOpenMatchRank). The better matches first, the open
-			// buffers before the closed ones.
-			all := *editor.GetBuffers()
+			// buffers before the closed ones. Only the buffers of the
+			// workspace of this pane are listed (BufferSetsOf).
+			all := editorleaf.BufferSetsOf(editor)
 			openRows = buffer.BufferSets{}
 			for _, i := range utils.RankIndexes(len(all), 0, func(i int) int {
 				name := all[i].GetPath()
@@ -347,8 +348,9 @@ func KeysetEditorleaf(km *keychord.RootNode, editor *editorleaf.Editorleaf) {
 				index, _ := pm.GetItem()
 				switch {
 				case index >= 0 && index < len(openRows):
-					path := openRows[index].GetPath()
-					editor.OpenFile(path)
+					// By the buffer, not by its path: every workspace has an
+					// "unnamed" of its own, and a path finds the first one.
+					editor.SwitchToBuffer(openRows[index].EditBuffer)
 					close()
 				case index >= len(openRows) && index < len(openRows)+len(closedRows):
 					path := closedRows[index-len(openRows)]

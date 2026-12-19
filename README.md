@@ -180,8 +180,8 @@ automatic completion ends when no candidate matches the filter.
 
 ### Recent Work
 
-- Reopen the buffers you left behind: when ge quits or a workspace is closed, the files that were open in the workspace but not shown in any of its panes are kept for that workspace (`closed-buffers.json` in the state directory). `C-x C-b` lists them after the open buffers; `Enter` opens one again, and `Delete` / `C-d` removes it from the list. An entry stays until it is opened again, removed, or its buffer is closed with `C-x k`.
-- Kill buffers from the buffer list: `Delete` / `C-d` on an open buffer in `C-x C-b` closes it after a `y/n`, as `C-x k` does (a modified buffer is asked about first).
+- Buffer list per workspace: `C-x C-b` lists the open buffers of the workspace of the pane (the buffers shown in it, and the files of the command line for the first workspace) and the buffers that belong to no workspace (read for an LSP rename, for example). The buffers of the other workspaces are not listed. A file that is open only in another workspace stays in the closed buffers of this workspace, and `Enter` shows its buffer in this pane. An open buffer is selected by the buffer, not by its path, so each workspace's `unnamed` buffer is found.
+- A new pane does not show a buffer of another workspace: a pane made for a new workspace or RootTree, or a restored pane whose file is gone, gets a new `unnamed` buffer of its workspace instead, as a pane does when its last buffer is closed. The buffers of the workspaces are not mixed.
 
 ### Planned Features
 
@@ -246,7 +246,7 @@ ESC x commands for the marked place at the cursor:
 
 | Command | Description |
 | --- | --- |
-| `git-hunk-show` | Show the source of the commit in the minibuffer. In it, `w` copies it, `r` puts it back, `q` or Enter closes it. |
+| `git-hunk-show` | Show the source of the commit in the minibuffer. In it, `w` copies it, `r` puts it back, Enter closes it. |
 | `git-hunk-copy` | Copy the source of the commit (kill buffer and clipboard). |
 | `git-hunk-revert` | Put the source of the commit back, as one undo step. |
 | `git-refresh` | Read the commit again and compare again. |
@@ -510,7 +510,7 @@ is listed).
 | `C-x o`, `[F7]` | Cycle through views |
 | `[F5]` | Switch to the next workspace |
 | `[F6]` | Switch to the next RootTree in the current workspace |
-| `[F1]` | Show the language server's documentation for the symbol, or image information when on an embedded image. In the viewer, `C-SPC` sets or clears its local mark and `M-w` copies the region |
+| `[F1]` | Show the language server's documentation for the symbol, or image information when on an embedded image. In the viewer, `C-SPC` sets or clears its local mark, `M-w` copies the region, and `Enter` or `F1` closes it |
 | `[F2]` | Rename the symbol through the language server, after reviewing and confirming the proposed edits |
 | `[F3]` | Complete the identifier at the cursor using the language server |
 | `[F12]` | Go to the symbol definition through the language server (`lsp-goto-definition`) |
@@ -522,7 +522,7 @@ is listed).
 | `Alt+z` | Open an interactive shell in the current file's directory |
 | `[F8]` | Open an interactive shell in the directory of the current workspace |
 | `C-x C-o` | Switch view: press the label shown on a view to select it (`h`, `v`, `k` also work); `C-g` quits |
-| `C-x C-b` | Switch buffer in the active view (prompt). The open buffers are listed first, then the closed buffers of the workspace (the files that were open but not shown when ge quit or the workspace was closed), each group most recently used first, with each file name and its directory. A state mark shows whether a buffer is modified, read-only, or deleted on disk (a closed buffer has a blank second character). `Enter` switches to an open buffer or opens a closed one again; `Delete` / `C-d` closes the selected open buffer (after `y/n`) or removes a closed one from the list |
+| `C-x C-b` | Switch buffer in the active view (prompt). The open buffers of the workspace of the view (and those of no workspace) are listed first, then the closed buffers of the workspace (the files that were open but not shown when ge quit or the workspace was closed), each group most recently used first, with each file name and its directory. The buffers of the other workspaces are not listed; a file open only in another workspace is listed with the closed buffers, and `Enter` shows its buffer here. A state mark shows whether a buffer is modified, read-only, or deleted on disk (a closed buffer has a blank second character). `Enter` switches to an open buffer or opens a closed one again; `Delete` / `C-d` closes the selected open buffer (after `y/n`) or removes a closed one from the list |
 | `C-x k` | Close the buffer in this workspace; panes here return to their previous buffers, while other workspaces keep showing it |
 
 ### Workspace / RootTree switch menu
@@ -616,7 +616,7 @@ The history is kept for the next time (`search_history.json` in the state direct
 |---|---|
 | `C-@`, `C-Space` | Set a mark at the cursor, or unset it if one is already there |
 | `C-x C-x` | Swap cursor and mark locations |
-| `M-u` (`Alt+u`) | Open the Mark list (each file is shown with the folder above it, `ge/main.go`, or `~/` for the home directory); Enter jumps in the current context, while `Alt+Enter` restores the workspace and RootTree when possible. `Delete` or `C-d` removes the selected mark; `\|all`, `\|workspaces`, `\|current` change the scope |
+| `M-u` (`Alt+u`) | Open the Mark list (each file is shown with the folder above it, `ge/main.go`, or `~/` for the home directory); Enter jumps in the current context, while `Alt+Enter` restores the workspace and RootTree when possible. `Delete` or `C-d` removes the selected mark; `\|all`, `\|workspaces`, `\|current` change the scope, and `Tab` completes a `\|` term |
 | `C-w` | Kill region between cursor and mark |
 | `ESC-w`, `M-w` | Copy region between cursor and mark |
 | `C-y` | Yank (paste) previously killed or copied text |
@@ -790,7 +790,7 @@ Start with `ESC-x multiple-cursors`. While defining, the other keys move the rea
 | `C-n`, `Down` / `C-p`, `Up` | Move selection down / up |
 | `C-v`, `PageDown` / `M-v`, `PageUp` | Move one page down / up |
 | `Home`, `ESC <` / `End`, `ESC >` | Select first / last entry |
-| `Enter` | Activate the selected entry |
+| `Enter` | Activate the selected entry. With `\|errors` / `\|warnings` in the Files mode: on a file row, fold or unfold its diagnostic rows; on a diagnostic row, open the file at that place |
 | `Backspace`, `C-h` | Delete one character of the filter |
 | `C-u` | Clear the filter |
 | `C-l` | Reload |
@@ -819,7 +819,7 @@ In Files mode, type attribute terms such as `|modified`, `|untracked`, `|changed
 | `C-x o`, `[F7]` | Cycle through views |
 | `[F5]` | Switch to the next workspace |
 | `[F6]` | Switch to the next RootTree in the current workspace |
-| `[F1]` | Show the language server's documentation for the symbol, or image information when on an embedded image |
+| `[F1]` | Show the language server's documentation for the symbol, or image information when on an embedded image (`Enter` or `F1` closes the viewer) |
 | `[F2]` | Rename the symbol through the language server, after reviewing and confirming the proposed edits |
 | `[F3]` | Complete the identifier at the cursor using the language server |
 | `[F4]` | Select the word at the cursor; press again to change its case |

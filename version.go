@@ -9,7 +9,7 @@ import (
 
 // The version of ge: shown in the echo line at the start, and by
 // `ge --version`.
-const version = "v0.9.5"
+const version = "v0.9.6"
 
 // Set by the linker (see the Makefile):
 //
