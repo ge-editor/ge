@@ -180,10 +180,8 @@ automatic completion ends when no candidate matches the filter.
 
 ### Recent Work
 
-- Fix memory that stayed allocated for as long as ge ran: `select-leaf` now closes the leaf it replaces, killed buffers are dropped from the git marks and the buffer lists of every workspace, the kill buffer keeps at most 120 entries, Tree-sitter parsers are freed when closed, and buffers in the same language share one Hunspell dictionary.
-- Save files safely: a file is written to a temporary file and renamed over the original, keeping its permissions and owner (symbolic links are followed; files with several hard links are still written in place). The state file is written the same way.
-- Type faster in large files: an edit inside a very long row lays out only the changed part again, Tree-sitter parses once per burst of edits, the spell and diagnostic layers are updated once per command, and the git marks wait until typing pauses.
-- Keep the UI responsive: Explorer reads git status in the background, deleted files are checked without holding the UI lock (slow file systems such as sshfs or NFS), and closing a workspace no longer waits for its language servers to exit.
+- Reopen the buffers you left behind: when ge quits or a workspace is closed, the files that were open in the workspace but not shown in any of its panes are kept for that workspace (`closed-buffers.json` in the state directory). `C-x C-b` lists them after the open buffers; `Enter` opens one again, and `Delete` / `C-d` removes it from the list. An entry stays until it is opened again, removed, or its buffer is closed with `C-x k`.
+- Kill buffers from the buffer list: `Delete` / `C-d` on an open buffer in `C-x C-b` closes it after a `y/n`, as `C-x k` does (a modified buffer is asked about first).
 
 ### Planned Features
 
@@ -524,7 +522,7 @@ is listed).
 | `Alt+z` | Open an interactive shell in the current file's directory |
 | `[F8]` | Open an interactive shell in the directory of the current workspace |
 | `C-x C-o` | Switch view: press the label shown on a view to select it (`h`, `v`, `k` also work); `C-g` quits |
-| `C-x C-b` | Switch buffer in the active view (prompt). The buffers are listed most recently used first, with each file name and its directory; a state mark shows whether an open buffer is modified, read-only, or deleted on disk |
+| `C-x C-b` | Switch buffer in the active view (prompt). The open buffers are listed first, then the closed buffers of the workspace (the files that were open but not shown when ge quit or the workspace was closed), each group most recently used first, with each file name and its directory. A state mark shows whether a buffer is modified, read-only, or deleted on disk (a closed buffer has a blank second character). `Enter` switches to an open buffer or opens a closed one again; `Delete` / `C-d` closes the selected open buffer (after `y/n`) or removes a closed one from the list |
 | `C-x k` | Close the buffer in this workspace; panes here return to their previous buffers, while other workspaces keep showing it |
 
 ### Workspace / RootTree switch menu
@@ -636,7 +634,7 @@ The history is kept for the next time (`search_history.json` in the state direct
 | `C-z` | Suspend |
 | `ESC-x` | Execute extended command |
 | `M-p`, `M-n` (in the `ESC-x` prompt) | Older / newer entry of the command history |
-| `Delete` (in the `ESC-x` prompt) | While the history is listed, remove the selected entry |
+| `Delete`, `C-d` (in the `ESC-x` prompt) | While the history is listed, remove the selected entry |
 
 Language server operations are also available as `ESC-x` commands; see
 [Language Server Protocol](#language-server-protocol).

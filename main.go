@@ -204,6 +204,16 @@ func beforeQuit() {
 	stopExternalChangeWatcher()
 	stopWorkspaceAutoSave()
 
+	// The buffers that are open but not shown, kept for the buffer list
+	// (C-x C-b) of the next session. The panes are still there; they are
+	// read with uiMu held, as the workspace save does.
+	uiMu.Lock()
+	err := editorleaf.SaveClosedBuffers()
+	uiMu.Unlock()
+	if err != nil {
+		gelog.Error("closed buffers: save", "err", err)
+	}
+
 	// Stop the language servers (shutdown / exit), bounded in time.
 	lspShutdownAll()
 
