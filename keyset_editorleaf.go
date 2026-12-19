@@ -10,7 +10,6 @@ import (
 	"github.com/gdamore/tcell/v3"
 
 	"github.com/ge-editor/editorleaf"
-	"github.com/ge-editor/editorleaf/buffer"
 	"github.com/ge-editor/editorleaf/mark"
 	"github.com/ge-editor/gecore"
 	"github.com/ge-editor/gecore/manager"
@@ -245,184 +244,9 @@ func KeysetEditorleaf(km *keychord.RootNode, editor *editorleaf.Editorleaf) {
 	})
 
 	// Buffer list
-	// C-x C-b : Switch buffer in the active leaf
-	//
-	// The open buffers come first (the most recently used first), then the
-	// closed buffers of the workspace of this pane: the files that were open
-	// but not shown when the workspace was left (editorleaf/
-	// workspace_closed_buffers.go), the most recently used first. Enter
-	// switches to an open buffer and opens a closed one again; Delete and
-	// C-d close an open buffer (after a y/n) and remove a closed one from the
-	// list.
+	// C-x C-b : Switch buffer in the active leaf (buffer_list.go)
 	km.Bind("Ctrl+X", "Ctrl+b").Do(func() {
-		// Minibuffer
-		mb := editorleaf.MinibufferManager()
-		// Popupmenu
-		pm := manager.NewPopupmenuManager()
-
-		close := func() {
-			mb.Close()
-			pm.Close()
-		}
-
-		// The rows shown: the open buffers, then the closed ones.
-		var openRows buffer.BufferSets
-		var closedRows []string
-
-		updateItems := func(filter string) []string {
-			// The most recently used first (the order of BufferSets); the
-			// text is matched as in Alt+p: with the name of the file, and
-			// "dir/name" with the directories just above it (see
-			// quickOpenMatchRank). The better matches first, the open
-			// buffers before the closed ones. Only the buffers of the
-			// workspace of this pane are listed (BufferSetsOf).
-			all := editorleaf.BufferSetsOf(editor)
-			openRows = buffer.BufferSets{}
-			for _, i := range utils.RankIndexes(len(all), 0, func(i int) int {
-				name := all[i].GetPath()
-				if name == "" || !filepath.IsAbs(name) {
-					name = all[i].GetBase() // not a file (a scratch buffer)
-				}
-				return quickOpenMatchRank(name, filter)
-			}) {
-				openRows = append(openRows, all[i])
-			}
-			closed := editorleaf.ClosedBuffersOf(editor)
-			closedRows = closedRows[:0]
-			for _, i := range utils.RankIndexes(len(closed), 0, func(i int) int {
-				return quickOpenMatchRank(closed[i], filter)
-			}) {
-				closedRows = append(closedRows, closed[i])
-			}
-			if mb.IsActive() {
-				gecore.Echo.SetUsage(bufferListUsage(len(openRows), len(closedRows))...)
-			}
-			if len(openRows) == 1 && len(closedRows) == 0 {
-				if utils.IsSameFile(openRows[0].GetPath(), filter) {
-					return []string{}
-				}
-			}
-			// Same layout as recent-open: "file name  directory".
-			// Each row starts with the state of the buffer, as in the mode
-			// line; a closed buffer has a blank second character.
-			n := len(openRows) + len(closedRows)
-			names := make([]string, 0, n)
-			dirs := make([]string, 0, n)
-			marks := make([]string, 0, n)
-			for _, buff := range openRows {
-				names = append(names, buff.EditBuffer.GetBase())
-				dir := ""
-				if path := buff.EditBuffer.GetPath(); path != "" {
-					dir = filepath.Dir(path)
-				}
-				dirs = append(dirs, dir)
-				marks = append(marks, buff.EditBuffer.StateMark())
-			}
-			for _, path := range closedRows {
-				names = append(names, filepath.Base(path))
-				dirs = append(dirs, filepath.Dir(path))
-				marks = append(marks, editorleaf.ClosedBufferStateMark(editor, path))
-			}
-			return withStateMarks(marks, nameDirLines(names, dirs, popupTextWidth()-stateMarkWidth))
-		}
-
-		refresh := func() {
-			bytes, _, _ := mb.GetBytes()
-			pm.SetItems(updateItems(string(bytes)))
-		}
-
-		// removeClosed takes a closed buffer out of the list; the list stays
-		// open.
-		removeClosed := func(path string, why string) {
-			if err := editorleaf.RemoveClosedBuffer(editor, path); err != nil {
-				gelog.Error("closed buffers: save", "err", err)
-				gecore.Echo.AddText("Cannot save the list of closed buffers: " + err.Error()).WithStyle(theme.ColorEchoRed)
-			} else if why != "" {
-				gecore.Echo.AddText(why).WithStyle(theme.ColorEchoYellow)
-			}
-			refresh()
-		}
-
-		bindPmKeymap := func(km *keychord.RootNode, pm *manager.PopupmenuManagerStruct) {
-			km.Bind("Enter").Do(func() {
-				index, _ := pm.GetItem()
-				switch {
-				case index >= 0 && index < len(openRows):
-					// By the buffer, not by its path: every workspace has an
-					// "unnamed" of its own, and a path finds the first one.
-					editor.SwitchToBuffer(openRows[index].EditBuffer)
-					close()
-				case index >= len(openRows) && index < len(openRows)+len(closedRows):
-					path := closedRows[index-len(openRows)]
-					if _, err := os.Stat(path); err != nil {
-						// A file that is gone is removed from the list,
-						// which stays open so that another row can be chosen.
-						removeClosed(path, fmt.Sprintf("File not found, removed from the list: %s", path))
-						return
-					}
-					close()
-					if _, err := editor.OpenFile(path); err != nil {
-						gecore.Echo.AddText(err.Error()).WithStyle(theme.ColorEchoRed)
-					}
-				default:
-					gelog.Error("Out of buffer index", "index", index, "open", len(openRows), "closed", len(closedRows))
-				}
-			})
-
-			// Delete and C-d: close the selected open buffer (after a y/n),
-			// or remove the selected closed buffer from the list. With
-			// nothing listed they delete a character of the filter as usual.
-			deleteRow := func() {
-				index, _ := pm.GetItem()
-				switch {
-				case index >= 0 && index < len(openRows):
-					bs := openRows[index]
-					eb := bs.EditBuffer
-					close()
-					prompt := fmt.Sprintf("Kill buffer %s? ", eb.GetBase())
-					editorleaf.AskAnswer(prompt, editorleaf.YesNo, func(a locale.Answer) {
-						if a != locale.AnswerYes {
-							return
-						}
-						// C-x k on it: it is shown here first, so that a
-						// modified buffer is asked about as usual, and the
-						// pane goes back to the buffer it showed before.
-						editor.SwitchToBuffer(eb)
-						killEditorBuffer(editor)
-					})
-				case index >= len(openRows) && index < len(openRows)+len(closedRows):
-					removeClosed(closedRows[index-len(openRows)], "")
-				default:
-					mb.Editor().DeleteRune()
-				}
-			}
-			km.Bind("Delete").Do(deleteRow)
-			km.Bind("Ctrl+D").Do(deleteRow)
-		}
-
-		// Leave bindPmKeymap nil here instead of binding it;
-		// it is bound in the minibuffer's keymap
-		pmSession := popupmenu.NewSession([]string{}, nil)
-		pm.Start(pmSession)
-
-		if !mb.IsActive() {
-			mbSession := editorleaf.NewSession("Switch buffer to: ", func(km *keychord.RootNode, miniEditor *editorleaf.Editorleaf) {
-				bytes, _, _ := mb.GetBytes()
-				text := string(bytes)
-				pm.SetItems(updateItems(text)) // here, need first layout drawing.
-
-				KeysetMinibufferCommon(km, miniEditor)
-				bindPmKeymap(km, pm)
-			})
-			mbSession.Usage = bufferListUsage(-1, -1)
-			mb.Start(mbSession, func(result keychord.KeyDispatchTransition) {
-				refresh()
-			})
-
-			mb.SetBytes([]byte{}) // Clear minibuffer content
-			// The minibuffer is active only now: show the counts in the echo line.
-			refresh()
-		}
+		openBufferList(editor)
 	})
 
 	// Save as
@@ -827,22 +651,6 @@ func killEditorBuffer(editor *editorleaf.Editorleaf) {
 		}
 	} else {
 		killBuffer()
-	}
-}
-
-// bufferListUsage is what the echo line shows while the buffer list (C-x C-b)
-// is open: the numbers of open and closed buffers listed (not shown when
-// negative), and the keys.
-func bufferListUsage(open, closed int) []string {
-	title := "Buffers"
-	if open >= 0 && closed >= 0 {
-		title = fmt.Sprintf("Buffers: %d open, %d closed", open, closed)
-	}
-	return []string{
-		title,
-		"Up/Down:select", "Enter:switch/reopen",
-		"Delete/C-d:kill buffer/remove closed",
-		"C-g:quit",
 	}
 }
 
